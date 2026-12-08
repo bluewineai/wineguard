@@ -1,0 +1,59 @@
+---
+title: wineguard logs
+description: Read trailing structured JSON log entries from ~/.wineguard/logs/master.log.
+---
+
+## Synopsis
+
+```bash
+wineguard logs [--tail <N>] [-h | --help]
+```
+
+## How It Works
+
+`logs` reads `~/.wineguard/logs/master.log` (written by `telemetry.Log()` across CLI commands, hooks, `mcp`, and `daemon`, with automatic rotation at 10 MB keeping up to 5 `.1`–`.5` archives) and prints the trailing `--tail` NDJSON lines to `stdout`. Each line contains `timestamp`, `level` (`INFO`, `WARN`, `ERROR`), `component`, `session_id`, `message`, and optional structured `fields`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--tail <N>` | `50` | Number of trailing log lines to print from `~/.wineguard/logs/master.log`. |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Print the last 50 structured log entries:
+
+```bash
+wineguard logs
+```
+
+```json
+{"timestamp":"2026-11-30T14:21:55.102Z","level":"WARN","component":"hook","session_id":"sess-1732976515","message":"Blocked tool call","fields":{"agent":"claude","rule_id":"rule-2","tool":"Read"}}
+{"timestamp":"2026-11-30T14:22:09.441Z","level":"INFO","component":"hook","session_id":"sess-1732976529","message":"Post-tool checkpoint recorded","fields":{"agent":"claude","step_id":4,"tool":"Edit"}}
+```
+
+Show only the last 10 lines:
+
+```bash
+wineguard logs --tail 10
+```
+
+Filter warning or error entries across the last 200 lines using `jq`:
+
+```bash
+wineguard logs --tail 200 | jq 'select(.level == "WARN" or .level == "ERROR")'
+```
+
+Watch new master log entries continuously with standard `tail -f`:
+
+```bash
+tail -f ~/.wineguard/logs/master.log
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Trailing log lines printed cleanly. |
+| `1` | `~/.wineguard/logs/master.log` does not exist yet or cannot be read. |

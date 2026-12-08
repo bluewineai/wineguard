@@ -1,0 +1,54 @@
+---
+title: wineguard fsck
+description: Verify the SHA-256 journal hash chain, AES-256-GCM vault integrity, and Zstandard object store commits.
+---
+
+## Synopsis
+
+```bash
+wineguard fsck [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`Fsck()` acquires `.wineguard/state.lock`, decrypts `.wineguard/journal.vault` using the machine-bound HKDF-SHA256 AES-256-GCM key, and walks every record from `PrevHash = "genesis"`, recomputing `computeEntryHash(prev, record)` with SHA-256 to detect missing steps or tampering. For every `ALLOWED` or `WARNED` step with a `SnapshotHash`, it loads and Zstd-decodes the commit object from loose storage or `WGPK` packfiles in `.wineguard/objects/`. It also verifies AES-256-GCM decryption of `.wineguard/mcp_lock.vault` when present.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--repo <path>` | current directory | Target repository root to verify. |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Audit the current repository's vaults and object store:
+
+```bash
+wineguard fsck
+```
+
+```text
+OK  journal.vault (14 step(s), hash chain verified)
+OK  mcp_lock.vault (AES-256-GCM verified)
+OK  native Zstd object store verified
+```
+
+Audit a repository at an explicit path inside a CI or backup check:
+
+```bash
+wineguard fsck --repo /srv/apps/billing-api
+```
+
+Run `fsck` after `gc` to verify packed object reads:
+
+```bash
+wineguard gc --keep-last 0 && wineguard fsck
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | All vaults, hash chains, and reachable commit objects verified cleanly. |
+| `1` | Vault decryption failure, broken `prev_hash`/`entry_hash` chain, or missing/corrupt commit object. |

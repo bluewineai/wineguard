@@ -1,0 +1,94 @@
+---
+title: wineguard status
+description: Display runtime mode, shadow branch, latest step, conflicts, bisect state, daemon liveness, and account status.
+---
+
+## Synopsis
+
+```bash
+wineguard status [-s | --short] [--json] [--no-color] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`status` acquires `.wineguard/state.lock`, reads `.wineguard/HEAD`, `.wineguard/journal.vault`, `wineguard.yaml`, `.wineguard/CONFLICT_STATE.json`, and `.wineguard/BISECT_STATE.json`, then checks `~/.wineguard/daemon.sock`, wrapped MCP counts, `~/.wineguard/account.vault`, and Ed25519 license state. When `-s` (`--short`) is passed, `StatusShort()` captures the current workspace tree using `.wineguard/index.vault` and compares it against `HEAD` to emit compact `A`, `M`, `D`, and `UU` lines sorted lexicographically.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `-s`, `--short` | `false` | Print compact working-tree diff vs. `HEAD` (`A`, `M`, `D`, `UU` lines). |
+| `--json` | `false` | Emit structured JSON with `repo_root`, `workspace_id`, `workspace_slug`, `mode`, `latest_step`, `blocked_steps`, `rule_count`, `watcher`, `mcp_wrapped`, `has_conflict`, `in_bisect`, `logged_in`, `license_valid`, and `account`. |
+| `--no-color` | `false` | Disable ANSI status colors. |
+| `--repo <path>` | current directory | Inspect repository at `<path>`. |
+
+## Examples
+
+Show full workspace and daemon status:
+
+```bash
+wineguard status
+```
+
+```text
+Wineguard Status
+  Mode          : ENFORCE
+  Branch        : main
+  Latest Step   : #12 (2 blocked)
+  Rules         : 7 active
+  Branches      : * main,   exp-auth
+  Daemon/Watcher: ACTIVE
+  Wrapped MCP   : 1 server(s)
+  Workspace     : acme-org (4c91a2...)
+  Account       : dev@acme.com (Org: Acme | Plan: pro | Machines: 1/5)
+  License       : VALID (expires 2026-12-30T00:00:00Z)
+```
+
+Show compact working-tree changes and conflicts:
+
+```bash
+wineguard status --short
+```
+
+```text
+A src/new-helper.ts
+M src/server.ts
+UU src/routes.ts
+```
+
+Query status programmatically in JSON:
+
+```bash
+wineguard status --json
+```
+
+```json
+{
+  "repo_root": "/Users/dev/project",
+  "workspace_id": "4c91a2...",
+  "workspace_slug": "acme-org",
+  "mode": "enforce",
+  "latest_step": 12,
+  "blocked_steps": 2,
+  "rule_count": 7,
+  "watcher": "ACTIVE",
+  "mcp_wrapped": 1,
+  "has_conflict": false,
+  "in_bisect": false,
+  "logged_in": true,
+  "license_valid": true,
+  "account": {
+    "email": "dev@acme.com",
+    "org": "Acme",
+    "plan": "pro",
+    "machines": "1/3"
+  }
+}
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Status retrieved successfully. |
+| `1` | Wineguard not initialized in target repository or state unreadable. |

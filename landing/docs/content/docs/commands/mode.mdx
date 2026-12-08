@@ -1,0 +1,72 @@
+---
+title: wineguard mode
+description: Read or update the runtime enforcement mode (enforce, monitor, unrestricted) in wineguard.yaml.
+---
+
+## Synopsis
+
+```bash
+wineguard mode [enforce | monitor | unrestricted] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+When invoked with no arguments, `mode` loads `wineguard.yaml` and prints `cfg.Mode` in uppercase. When passed one of `enforce`, `monitor`, or `unrestricted` (case-insensitive), it updates `cfg.Mode` and rewrites `wineguard.yaml`. Hooks, `mcp-proxy`, and `run` read `mode` from `wineguard.yaml` on each invocation so mode changes take effect immediately without restarting IDE sessions.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `enforce` | — | Enforce `block` (exit `2`) and prompt on `confirm` rules. |
+| `monitor` | — | Downgrade `block` and `confirm` verdicts to `WARNED` (`exit 0`) while retaining snapshots. |
+| `unrestricted` | — | Bypass CEL policy checks while keeping step snapshots active. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Inspect the current mode:
+
+```bash
+wineguard mode
+```
+
+```text
+Current mode: ENFORCE
+```
+
+Switch to `monitor` mode for an unattended run:
+
+```bash
+wineguard mode monitor
+```
+
+```text
+Wineguard mode set to: MONITOR
+```
+
+Switch back to strict enforcement:
+
+```bash
+wineguard mode enforce
+```
+
+```text
+Wineguard mode set to: ENFORCE
+```
+
+Use `unrestricted` temporarily as a pure checkpoint recorder:
+
+```bash
+wineguard mode unrestricted
+```
+
+```text
+Wineguard mode set to: UNRESTRICTED
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Current mode printed or `wineguard.yaml` updated. |
+| `1` | Invalid mode string or `wineguard.yaml` read/write error. |

@@ -1,0 +1,44 @@
+name: Wineguard CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+jobs:
+  cli-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: cli/go.sum
+      - name: Run Go vet & race tests
+        run: cd cli && go vet ./... && go test -race -count=1 ./...
+
+  flutter-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.29.0"
+          channel: stable
+      - name: Analyze & test Desktop App
+        run: cd application && flutter pub get && flutter analyze && flutter test
+
+  landing-and-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+      - name: Build Next.js landing & Fumadocs
+        run: |
+          cd landing && npm ci && npm run build
+          cd docs && npm ci && npm run build

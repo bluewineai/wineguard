@@ -1,0 +1,121 @@
+---
+title: Quickstart
+description: Install the Wineguard CLI, authenticate your machine, initialize a repository, inspect agent steps, and recover changes with undo and rewind.
+---
+
+## 1. Install the CLI
+
+Build the static (`CGO_ENABLED=0`) binary from the repository's `cli/` directory and place it on `PATH`:
+
+```bash
+cd cli
+./build_hardened.sh
+sudo cp wineguard /usr/local/bin/wineguard
+```
+
+On macOS, apply an ad-hoc signature if Gatekeeper blocks unsigned binaries:
+
+```bash
+sudo codesign --force --sign - /usr/local/bin/wineguard
+```
+
+Verify the binary:
+
+```bash
+wineguard --version
+```
+
+```text
+wineguard version 2.0.0
+```
+
+## 2. Authenticate (`wineguard login`)
+
+Authenticate your workstation via the browser device-code flow (`POST /v1/auth/device/code`) to store your Ed25519 device identity and seat license in `~/.wineguard/account.vault` and start the background daemon:
+
+```bash
+wineguard login
+```
+
+```text
+Opening browser to https://wineguard.bluewine.dev/device?code=ABCD-1234 (code: ABCD-1234)...
+Waiting for authorization...
+Logged in! Machine mach_8f31c9a2 enrolled in org org_acme (background daemon started).
+```
+
+Local CEL policy enforcement, hooks, `mcp-proxy`, `run`, `log`, `undo`, `rewind`, `bisect`, and `fsck` work offline without logging in.
+
+## 3. Initialize a Repository (`wineguard init`)
+
+Run `init` at the root of your project after signing in with `wineguard login` (pass `--offline` for air-gapped local testing, or `--workspace <slug|id>` to bind non-interactively):
+
+```bash
+cd your-project
+wineguard init
+```
+
+```text
+Wineguard initialized:
+  - Bound workspace: Acme Engineering (acme-org, kind=organization)
+  - Created wineguard.yaml
+  - Wired Claude Code (.claude/settings.json)
+  - Wired Cursor (.cursor/hooks.json)
+  - Wrapped 2 MCP server(s) with wineguard mcp-proxy
+  - Initialized content-addressable object store (.wineguard/objects)
+```
+
+`wineguard init` performs five actions idempotently:
+1. Creates `wineguard.yaml` with default CEL rules (`block` on `.env*`, `.pem`, `.key`, outside-workspace paths, `.wineguard/`, and destructive shell commands).
+2. Merges pre/post hooks into `.claude/settings.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, and `.gemini/settings.json`.
+3. Wraps any `mcpServers` entries in `.mcp.json`, `.claude/settings.json`, `.cursor/mcp.json`, `.windsurf/mcp_config.json`, and `.gemini/settings.json` with `wineguard mcp-proxy -- <orig_cmd>`.
+4. Creates `.wineguard/objects/`, `.wineguard/refs/heads/main`, `.wineguard/journal.vault` (Step `#1` baseline), `.wineguard/index.vault`, and registers the repo in `~/.wineguard/repos.json`.
+5. Ensures the background `wineguard daemon` is running.
+
+Verify your setup:
+
+```bash
+wineguard doctor
+```
+
+## 4. Run an Agent & Inspect History
+
+Run your editor agent (Claude Code, Cursor, Windsurf) or wrap a CLI command with `wineguard run`:
+
+```bash
+wineguard run -- claude -p "refactor auth middleware"
+```
+
+Inspect recorded steps and diffs:
+
+```bash
+wineguard log --oneline 10
+wineguard show HEAD
+wineguard diff HEAD~1..HEAD
+```
+
+```text
+1    a91f0c2e8b12 ALLOWED   Init       baseline workspace state
+2    4c81d9103f44 ALLOWED   Edit       src/auth.ts
+3    4c81d9103f44 BLOCKED   Read       .env
+4    9e23ab4011d8 ALLOWED   Edit       src/routes.ts
+```
+
+## 5. Undo & Rewind
+
+Revert a single step surgically using 3-way Myers merge while keeping subsequent edits intact:
+
+```bash
+wineguard undo 2
+```
+
+Or restore the entire workspace tree back to an earlier step:
+
+```bash
+wineguard rewind 1
+```
+
+Every `undo`, `rewind`, `cherry-pick`, `checkout`, and `merge` records the previous `HEAD` in `.wineguard/ORIG_HEAD` and `.wineguard/reflog.vault`. To roll back an accidental rewind immediately:
+
+```bash
+wineguard rewind ORIG_HEAD
+```

@@ -1,0 +1,78 @@
+---
+title: wineguard doctor
+description: Audit and auto-repair binary permissions, macOS signature, account vault, daemon socket, CEL rules, and agent hooks.
+---
+
+## Synopsis
+
+```bash
+wineguard doctor [--fix] [--json] [--no-color] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`RunDoctor()` executes five sequential health checks: (1) executable bit (`0111`) and macOS `codesign -v` on the `wineguard` binary; (2) `~/.wineguard/account.vault` credentials and Ed25519 seat license validity; (3) Unix socket liveness at `~/.wineguard/daemon.sock`; (4) YAML parsing and `cel.dev/cel-go` compilation of `wineguard.yaml`; and (5) presence of `wineguard hook claude` in `.claude/settings.json` and `wineguard hook cursor` in `.cursor/hooks.json`. With `--fix`, `doctor` chmods the binary `0755`, ad-hoc signs on darwin (`codesign --force --sign -`), ensures the daemon is started, and re-merges Claude, Cursor, MCP, and Git `post-commit` hooks.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--fix` | `false` | Auto-repair binary mode/signature, restart daemon, and re-merge Claude, Cursor, MCP, and Git hooks. |
+| `--json` | `false` | Emit JSON array of `{name, status, detail}` objects. |
+| `--no-color` | `false` | Disable ANSI status pill colors (`PASS`, `WARN`, `FAIL`, `FIXED`). |
+| `--repo <path>` | current directory | Repository root to audit. |
+
+## Examples
+
+Run a read-only diagnostic check:
+
+```bash
+wineguard doctor
+```
+
+```text
+Wineguard Doctor
+┌────────────────┬────────┬───────────────────────────────────────────────────────────────┐
+│ CHECK          │ STATUS │ DETAIL                                                        │
+├────────────────┼────────┼───────────────────────────────────────────────────────────────┤
+│ binary         │ PASS   │ /usr/local/bin/wineguard (mode 755)                           │
+│ account.vault  │ WARN   │ not signed in (run `wineguard login`)                         │
+│ daemon.sock    │ WARN   │ offline (run `wineguard daemon start` or `wineguard doctor --fix`)│
+│ wineguard.yaml │ PASS   │ mode=enforce, 7 CEL rule(s) valid                             │
+│ hooks          │ PASS   │ Claude & Cursor hooks wired                                   │
+└────────────────┴────────┴───────────────────────────────────────────────────────────────┘
+```
+
+Repair missing hooks, binary permissions, and stopped daemon automatically:
+
+```bash
+wineguard doctor --fix
+```
+
+Output machine-readable diagnostics in CI or setup scripts:
+
+```bash
+wineguard doctor --json
+```
+
+```json
+[
+  {
+    "name": "binary",
+    "status": "PASS",
+    "detail": "/usr/local/bin/wineguard (mode 755)"
+  },
+  {
+    "name": "wineguard.yaml",
+    "status": "PASS",
+    "detail": "mode=enforce, 7 CEL rule(s) valid"
+  }
+]
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | All critical checks (`binary` executable, `wineguard.yaml` valid, CEL compiles) passed (`WARN` does not fail). |
+| `1` | One or more `FAIL` checks detected (missing/invalid `wineguard.yaml`, CEL compile error, or non-executable binary). |

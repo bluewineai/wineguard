@@ -1,0 +1,58 @@
+---
+title: wineguard gc
+description: Trim older journal records and pack loose shadow-Git objects into verified Zstd packfiles.
+---
+
+## Synopsis
+
+```bash
+wineguard gc [--keep-last <N>] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`GC()` locks `.wineguard/state.lock`, optionally trims `.wineguard/journal.vault` to the newest `--keep-last` records (skipped when `--keep-last 0`), and calls `PackLooseObjectsUnlocked()`. The packer sorts all loose objects in `.wineguard/objects/??/*`, writes a sequential `WGPK` v1 binary archive `.wineguard/objects/pack/pack-<hash>.pack` (`0444`) and JSON offset index `.idx`, re-reads every packed object to verify Zstandard decompression and SHA-256 checksums, and removes loose duplicates only after full verification succeeds.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--keep-last <N>` | `100` | Retain the newest `<N>` records in `.wineguard/journal.vault` (`0` skips journal trimming). |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Compact loose objects while keeping the latest 100 journal steps:
+
+```bash
+wineguard gc
+```
+
+```text
+Object store garbage collection complete (packed 42 objects into pack-9a8b7c6d5e4f3a2b.pack).
+```
+
+Pack loose objects without trimming any journal history:
+
+```bash
+wineguard gc --keep-last 0
+```
+
+Trim journal aggressively to the last 25 steps and compact objects:
+
+```bash
+wineguard gc --keep-last 25
+```
+
+Verify packfile integrity immediately after compaction:
+
+```bash
+wineguard gc && wineguard fsck
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Compaction and optional journal trim completed. |
+| `1` | Object store lock error, pack verification mismatch, or I/O failure. |

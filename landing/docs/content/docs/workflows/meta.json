@@ -1,0 +1,9 @@
+{
+  "title": "Core Workflows",
+  "defaultOpen": true,
+  "pages": [
+    "agent-hooks-and-mcp",
+    "enforce-vs-monitor",
+    "time-travel-recovery"
+  ]
+}

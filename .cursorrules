@@ -1,0 +1,1 @@
+Whenever any CLI flag, wineguard.yaml field, API endpoint, or feature behavior is added or modified, inspect docs/content/docs/ and update the corresponding Fumadocs pages in the same change.

@@ -1,0 +1,56 @@
+---
+title: wineguard reflog
+description: Display the encrypted HEAD movement log (HEAD@{N}) across init, undo, rewind, cherry-pick, fork, checkout, and merge.
+---
+
+## Synopsis
+
+```bash
+wineguard reflog [--no-pager] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`Reflog()` locks `.wineguard/state.lock`, decrypts `.wineguard/reflog.vault` (which retains up to the latest 200 `ReflogEntry` records), and formats each movement in reverse chronological order as `<to_hash[:10]> HEAD@{<index>}: <action> <detail>`. Any `HEAD@{N}` index shown in the output can be passed directly to `show`, `diff`, `undo`, `rewind`, `fork`, or `tag`. Output exceeding 24 lines on a TTY uses `$PAGER` unless `--no-pager` is specified.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--no-pager` | `false` | Print reflog directly to `stdout` without `$PAGER`. |
+| `--repo <path>` | current directory | Target repository root. |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Print the `HEAD` movement history:
+
+```bash
+wineguard reflog
+```
+
+```text
+9e23ab4011 HEAD@{0}: rewind     to step 1
+4c81d9103f HEAD@{1}: checkout   main
+7a12bc9901 HEAD@{2}: fork       branch exp-auth
+a91f0c2e8b HEAD@{3}: init       main
+```
+
+Inspect the snapshot referenced by `HEAD@{1}`:
+
+```bash
+wineguard show HEAD@{1}
+```
+
+Rewind back to the state immediately prior to the last `HEAD` change:
+
+```bash
+wineguard rewind HEAD@{1} --no-pager
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Reflog rendered cleanly (prints `(reflog is empty)` if none recorded). |
+| `1` | Failed locking or decrypting `.wineguard/reflog.vault`. |

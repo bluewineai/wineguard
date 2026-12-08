@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Wineguard
+Comment=Time-Travel & Runtime Guardrail Console for AI Coding Agents
+Exec=wineguard %u
+Icon=wineguard
+Terminal=false
+Type=Application
+Categories=Development;Security;
+MimeType=x-scheme-handler/wineguard;
+StartupWMClass=wineguard

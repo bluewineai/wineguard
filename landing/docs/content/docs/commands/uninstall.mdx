@@ -1,0 +1,62 @@
+---
+title: wineguard uninstall
+description: Unwrap Wineguard mcp-proxy wrappers from workspace MCP configuration files.
+---
+
+## Synopsis
+
+```bash
+wineguard uninstall [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`uninstall` calls `hooks.UnwrapMCPServers()` across `.mcp.json`, `.claude/settings.json`, and `.cursor/mcp.json` in the repository root. For every `mcpServers` entry containing `"_wineguard_wrapped": true`, it restores `command` from `_wineguard_orig_command`, restores `args` from `_wineguard_orig_args` (or deletes `args` if absent), and removes the `_wineguard_*` metadata keys. Local policy files (`wineguard.yaml`) and shadow history (`.wineguard/`) remain intact on disk.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--repo <path>` | current directory | Target repository root containing MCP JSON configs. |
+| `-q`, `--quiet` | `false` | Suppress error messages on `stderr`. |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Restore original MCP server commands in the current workspace:
+
+```bash
+wineguard uninstall
+```
+
+```text
+Restored 2 wrapped MCP server(s).
+```
+
+Run against another repository path:
+
+```bash
+wineguard uninstall --repo ~/src/api-service
+```
+
+```text
+Restored 1 wrapped MCP server(s).
+```
+
+Verify zero wrapped MCP entries remain afterward:
+
+```bash
+wineguard uninstall && wineguard status --json | grep mcp_wrapped
+```
+
+```text
+Restored 0 wrapped MCP server(s).
+  "mcp_wrapped": 0,
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Unwrap check completed across all workspace MCP config files. |
+| `1` | Unexpected CLI or repository path failure. |

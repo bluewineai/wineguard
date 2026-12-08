@@ -1,0 +1,55 @@
+---
+title: wineguard completion
+description: Generate shell autocompletion scripts for bash, zsh, fish, and powershell.
+---
+
+## Synopsis
+
+```bash
+wineguard completion <bash | zsh | fish | powershell> [-h | --help]
+```
+
+## How It Works
+
+`completion` delegates to Cobra's shell completion generators (`GenBashCompletion`, `GenZshCompletion`, `GenFishCompletion` with descriptions enabled, and `GenPowerShellCompletionWithDesc`) against the live `NewRootCmd()` command tree and writes the generated script to `stdout`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<shell>` | required | Target shell (`bash`, `zsh`, `fish`, or `powershell`). |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Load completions into the current Bash session:
+
+```bash
+source <(wineguard completion bash)
+```
+
+Install Zsh completions into `fpath`:
+
+```bash
+wineguard completion zsh > "${fpath[1]}/_wineguard"
+autoload -Uz compinit && compinit
+```
+
+Install Fish completions persistently:
+
+```bash
+wineguard completion fish > ~/.config/fish/completions/wineguard.fish
+```
+
+Load PowerShell completions in `$PROFILE`:
+
+```powershell
+wineguard completion powershell | Out-String | Invoke-Expression
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Completion script written to `stdout`. |
+| `1` | Missing shell argument or unsupported shell name. |

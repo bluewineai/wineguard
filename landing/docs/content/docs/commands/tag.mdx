@@ -1,0 +1,62 @@
+---
+title: wineguard tag
+description: List or create named step tags in .wineguard/refs/tags/.
+---
+
+## Synopsis
+
+```bash
+wineguard tag [--repo <path>]
+wineguard tag <name> [<rev>] [--repo <path>]
+```
+
+## How It Works
+
+When called with zero positional arguments, `tag` enumerates all non-directory files under `.wineguard/refs/tags/`. When given `<name>` and optional `<rev>` (resolving to `HEAD` when omitted), `Tag()` resolves `<rev>` via `ResolveRev()` and writes `<rec.SnapshotHash>` into `.wineguard/refs/tags/<name>`. Any command accepting `<rev>` (`show`, `diff`, `undo`, `rewind`, `fork`, `cherry-pick`) resolves tag names directly.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `[name]` | omitted | Tag filename to create in `.wineguard/refs/tags/`. Lists existing tags when omitted. |
+| `[rev]` | `HEAD` | Revision specifier whose `SnapshotHash` the tag points to. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Tag the current `HEAD` before starting an agent refactor:
+
+```bash
+wineguard tag pre-refactor
+```
+
+Tag a historical step explicitly:
+
+```bash
+wineguard tag v1-baseline 4
+```
+
+List all tags in the repository:
+
+```bash
+wineguard tag
+```
+
+```text
+pre-refactor
+v1-baseline
+```
+
+Diff between a tag and `HEAD`, or rewind to a tag:
+
+```bash
+wineguard diff v1-baseline..HEAD
+wineguard rewind pre-refactor
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Tags listed or new tag created. |
+| `1` | Target `[rev]` could not be resolved or tag file write failed. |

@@ -1,0 +1,83 @@
+---
+title: Enforce vs. Monitor Mode
+description: Control runtime policy enforcement, local OS/CLI confirmation prompts, timeout fallbacks, temporary pauses, and unattended overnight runs.
+---
+
+Wineguard separates policy definition (`rules` in `wineguard.yaml`) from runtime enforcement (`mode`), allowing you to switch between strict blocking and non-blocking auditing with one command.
+
+## Runtime Modes
+
+| Mode | `block` Rules | `confirm` Rules | `monitor` Rules | Snapshots |
+| --- | --- | --- | --- | --- |
+| `enforce` (default) | Denied (`exit 2`, `BLOCKED`) | Prompts locally; falls back to `on_timeout` | Warning on `stderr` (`WARNED`) | Active |
+| `monitor` | Downgraded to `WARNED` (`exit 0`) | Downgraded to `WARNED` (`exit 0`) | Warning on `stderr` (`WARNED`) | Active |
+| `unrestricted` | Bypassed (`ALLOWED`) | Bypassed (`ALLOWED`) | Bypassed (`ALLOWED`) | Active |
+
+Switch modes without editing `wineguard.yaml` manually:
+
+```bash
+wineguard mode              # print active mode
+wineguard mode monitor      # enable unattended mode
+wineguard mode enforce      # restore strict enforcement
+wineguard mode unrestricted # flight-recorder only
+```
+
+## Confirmation Prompts (`confirm` / `ESCALATE`)
+
+When a rule with `action: confirm` matches in `enforce` mode, `resolveLocalEscalation()` races two local approval channels concurrently for `confirm_timeout` (default `45s`):
+
+1. **Native OS Dialog (`daemon.PromptOSApproval`):**
+   - **macOS:** `osascript` modal dialog with `Reject` (default) and `Allow` buttons, auto-dismissing after `confirm_timeout`.
+   - **Linux:** `zenity --question` or `kdialog --yesno`.
+   - **Windows:** PowerShell `System.Windows.MessageBox` (`YesNo`).
+2. **Local UNIX Socket (`~/.wineguard/escalate.sock`):**
+   Approve or deny from a second terminal window:
+   ```bash
+   wineguard approve
+   wineguard deny
+   ```
+
+The first channel to respond cancels the other. If neither responds before `confirm_timeout` expires:
+- `on_timeout: deny` (default): exits `2`, logs `ESCALATED` (`Approval timed out — skip this protected target and continue with remaining tasks`), and instructs the agent to skip the protected target.
+- `on_timeout: allow`: permits execution and logs `ALLOWED`.
+
+## Loop-Breaker Hint
+
+If an agent retries the exact same blocked `MatchedRuleID` and `Target` on back-to-back steps, `applyLoopBreakerHint()` appends:
+
+```text
+Hint: Do not retry this blocked tool call; skip it and proceed with an alternative approach.
+```
+
+## Temporary Pause & Resume
+
+Pause policy blocking for a bounded duration (default `15m`) while keeping checkpoints active. Pause state is stored as an RFC 3339 UTC timestamp in `.wineguard/pause.json` and auto-expires:
+
+```bash
+wineguard pause 30m
+wineguard resume
+```
+
+## Overnight Unattended Workflow
+
+Use `monitor` mode for multi-hour unattended runs where you want zero blocking prompts or mid-task aborts while preserving full recovery:
+
+```bash
+# 1. Switch to non-blocking audit mode before starting the agent
+wineguard mode monitor
+
+# 2. Run the autonomous session
+wineguard run -- claude -p "migrate legacy endpoints and update tests"
+
+# 3. Inspect warnings and suspicious steps afterward
+wineguard log 50
+wineguard search "WARNED"
+wineguard tui
+
+# 4. Revert any unwanted edits surgically or rewind completely
+wineguard undo 14
+# or: wineguard rewind 9
+
+# 5. Re-enable strict enforcement
+wineguard mode enforce
+```

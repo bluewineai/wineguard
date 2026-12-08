@@ -1,0 +1,75 @@
+---
+title: wineguard bisect
+description: Binary search across snapshot steps to isolate the exact step that broke a test or build command.
+---
+
+## Synopsis
+
+```bash
+wineguard bisect start [--repo <path>]
+wineguard bisect good [<rev>] [--repo <path>]
+wineguard bisect bad [<rev>] [--repo <path>]
+wineguard bisect run <command> [args...] [--repo <path>]
+wineguard bisect reset [--repo <path>]
+```
+
+## How It Works
+
+`bisect start` saves the active branch and `HEAD` commit to `.wineguard/BISECT_STATE.json`. Once both `good <rev>` and `bad <rev>` bounds are set, `BisectMark()` collects all snapshot-bearing step IDs in `[good, bad]`, computes the binary midpoint `mid = (low + high) / 2`, and restores that snapshot onto the workspace via `restoreTreeUnlocked()`. `bisect run <command> [args...]` loops automatically over midpoints: exit `0` marks the midpoint `good`, any non-zero exit (except `125`) marks it `bad`, and exit `125` aborts (`command exited 125 (skip)`); `bisect reset` restores `OriginalHead` and removes `BISECT_STATE.json`.
+
+## Flags & Arguments
+
+| Subcommand / Arg | Default | Effect |
+| --- | --- | --- |
+| `start` | — | Start a bisect session and save `OriginalBranch` / `OriginalHead`. |
+| `good [<rev>]` | `HEAD` | Mark `<rev>` as passing and check out next midpoint once `bad` is also set. |
+| `bad [<rev>]` | `HEAD` | Mark `<rev>` as failing and check out next midpoint once `good` is also set. |
+| `run <command> [args...]` | required `<command>` | Automatically execute `<command>` at each midpoint until the first bad step is isolated. |
+| `reset` | — | Restore the workspace to `OriginalHead` and delete `.wineguard/BISECT_STATE.json`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Automated regression search using `npm test`:
+
+```bash
+wineguard bisect start
+wineguard bisect bad HEAD
+wineguard bisect good 1
+wineguard bisect run npm test
+wineguard bisect reset
+```
+
+```text
+Bisect session started. Mark `good <rev>` and `bad [rev]`.
+Marked step 12 as bad. Waiting for good step.
+Bisecting: 10 step(s) left to test (testing step 6)
+Step 7 is the first bad step
+Bisect reset; restored original workspace.
+```
+
+Manual bisect using shell inspection between midpoints:
+
+```bash
+wineguard bisect start
+wineguard bisect good 2
+wineguard bisect bad 10
+# test midpoint step 6 manually
+wineguard bisect good
+# test next midpoint
+wineguard bisect bad
+wineguard bisect reset
+```
+
+Use a negated shell check to find when a specific error token appeared:
+
+```bash
+wineguard bisect run sh -c "! grep -q BUG_MARKER src/calc.ts"
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Bisect subcommand completed or `bisect run` isolated `first_bad`. |
+| `1` | Fewer than 2 snapshot steps in range, no active bisect session, invalid `<rev>`, or test command exited `125`. |

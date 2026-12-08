@@ -1,0 +1,71 @@
+---
+title: wineguard branch
+description: List, create, delete, or rename counterfactual shadow branches in .wineguard/refs/heads/.
+---
+
+## Synopsis
+
+```bash
+wineguard branch [-l | --list] [--repo <path>]
+wineguard branch <name> [--repo <path>]
+wineguard branch -d | --delete <name> [--repo <path>]
+wineguard branch -m | --move <old-name> <new-name> [--repo <path>]
+```
+
+## How It Works
+
+`branch` manages branch pointer files inside `.wineguard/refs/heads/` under `.wineguard/state.lock`. With no arguments or `-l` (`--list`), it lists every branch and prefixes the currently active `HEAD` branch with `* `. Passing a single positional `<name>` without flags calls `Fork(<name>, "")`; `-d` removes `.wineguard/refs/heads/<name>` (refusing if `<name>` is active); and `-m` renames the ref file and updates `.wineguard/HEAD` if the renamed branch is currently active.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `-l`, `--list` | `false` | List all shadow branches (default when no arguments are passed). |
+| `-d`, `--delete <name>` | `false` | Delete a non-active shadow branch ref file. |
+| `-m`, `--move <old> <new>` | `false` | Rename `<old>` branch to `<new>` and update `HEAD` if active. |
+| `<name>` | optional | Create and switch to shadow branch `<name>` when passed without `-l`/`-d`/`-m`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+List all shadow branches:
+
+```bash
+wineguard branch
+```
+
+```text
+  exp-auth
+* main
+```
+
+Rename a branch and verify the updated list:
+
+```bash
+wineguard branch -m exp-auth exp-oauth2
+wineguard branch -l
+```
+
+```text
+  exp-oauth2
+* main
+```
+
+Delete an inactive shadow branch:
+
+```bash
+wineguard branch -d exp-oauth2
+```
+
+Create and switch to a new shadow branch:
+
+```bash
+wineguard branch exp-cache
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Branch list or mutation succeeded. |
+| `1` | Attempted to delete the active branch, missing arguments, or target branch missing. |

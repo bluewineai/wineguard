@@ -1,0 +1,60 @@
+---
+title: wineguard clean
+description: Preview or remove untracked workspace files not present in a target step snapshot.
+---
+
+## Synopsis
+
+```bash
+wineguard clean (-n | --dry-run | -f | --force) [--since <rev>] [--repo <path>]
+```
+
+## How It Works
+
+`CleanUntracked()` resolves `--since` (defaulting to `HEAD`) and loads its `TreeObject` from `.wineguard/objects/`. It walks the repository directory while skipping every pattern in `wineguard.yaml` `ignore` (including `.git/`, `.wineguard/`, `node_modules/`, `._*`) and collects files absent from the reference tree. Unless `-f` (`--force`) is set without `-n` (`--dry-run`), no files are deleted; passing neither `-n` nor `-f` returns an explicit safety error.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `-n`, `--dry-run` | `false` | Print `Would remove <path>` for every untracked file without deleting anything. |
+| `-f`, `--force` | `false` | Delete untracked files from disk and print `Removed <path>` (takes no effect if `-n` is also passed). |
+| `--since <rev>` | `HEAD` | Revision snapshot whose tree defines tracked files. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Preview files created since `HEAD` that would be deleted:
+
+```bash
+wineguard clean -n
+```
+
+```text
+Would remove scratch/debug.ts
+Would remove tmp_output.txt
+```
+
+Delete untracked files created since `HEAD`:
+
+```bash
+wineguard clean -f
+```
+
+```text
+Removed scratch/debug.ts
+Removed tmp_output.txt
+```
+
+Preview files introduced since step `2`:
+
+```bash
+wineguard clean --dry-run --since 2
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Clean preview or deletion succeeded. |
+| `1` | Neither `-n`/`--dry-run` nor `-f`/`--force` specified, or `--since <rev>` could not be resolved. |

@@ -1,0 +1,108 @@
+---
+title: Agent Hooks & MCP Pinning
+description: Wire Claude Code, Cursor, Windsurf, and Git hooks and protect STDIO MCP servers against schema drift and rug-pull attacks.
+---
+
+Wineguard enforces CEL policies and records checkpoints through native agent lifecycle hooks (`wineguard hook <agent>`) and a transparent STDIO JSON-RPC proxy (`wineguard mcp-proxy`).
+
+## Automatic IDE & Agent Hook Merging
+
+Running `wineguard init` merges hook entries idempotently while preserving all existing user hooks and unrelated keys.
+
+### Claude Code (`.claude/settings.json`)
+
+`init` and `doctor --fix` add two entries under `hooks`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [{ "type": "command", "command": "wineguard hook claude" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": "wineguard hook claude" }]
+      }
+    ]
+  }
+}
+```
+
+- On `PreToolUse`, `wineguard hook claude` extracts `file`, `cmd`, or `mcp` signals from stdin JSON, evaluates `wineguard.yaml`, and outputs `hookSpecificOutput.permissionDecision` (`"allow"` with exit `0`, or `"deny"` with exit `2`).
+- On `PostToolUse`, `wineguard hook claude` snapshots `.wineguard/objects/` and records the `ALLOWED` step in `.wineguard/journal.vault`.
+
+### Cursor (`.cursor/hooks.json`)
+
+`init` and `doctor --fix` merge three fail-closed/post hooks:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [{ "command": "wineguard hook cursor", "failClosed": true }],
+    "beforeReadFile": [{ "command": "wineguard hook cursor", "failClosed": true }],
+    "afterFileEdit": [{ "command": "wineguard hook cursor", "failClosed": false }]
+  }
+}
+```
+
+Cursor expects `{"permission": "allow"}` or `{"permission": "deny", "user_message": "...", "agent_message": "..."}` on stdout; `wineguard hook cursor` formats that schema automatically.
+
+### Windsurf, Gemini CLI & Any Custom Agent
+
+`wineguard init` automatically configures Windsurf (`.windsurf/hooks.json`) and Gemini CLI (`.gemini/settings.json`) alongside Claude Code and Cursor. In addition, `wineguard hook <agent>` accepts **any** agent label (`windsurf`, `gemini`, `codex`, `copilot`, `aider`, `custom`, etc.) and normalizes all common payload schemas:
+- **Windsurf Cascade:** `agent_action_name` (`pre_read_code`, `pre_write_code`, `pre_run_command`, `post_write_code`, `post_run_command`) with `tool_info` (`file_path`, `command_line`).
+- **Gemini CLI:** `BeforeTool` / `AfterTool` with `read_file`, `write_file`, `replace`, `run_shell_command`.
+- **Codex / Copilot / Generic Tools:** `toolArgs` (object or stringified JSON), `files`/`paths` arrays, `apply_patch` multi-file headers (`*** Update File:`), and standard file/shell fields (`file_path`, `TargetFile`, `command`, `cmd`, `script`).
+
+When a `confirm` (`ESCALATE`) rule triggers from any hook, `mcp-proxy` call, or `wineguard run`, Wineguard writes `~/.wineguard/pending_escalation.json` and holds the agent until you click Allow/Deny in the native OS popup, respond in the Wineguard Desktop App modal, or run `wineguard approve` / `wineguard deny`:
+
+```bash
+wineguard hook codex
+```
+
+## MCP Schema Pinning & `mcp-proxy`
+
+### Automatic Server Wrapping
+
+`wineguard init` scans `mcpServers` in `.mcp.json`, `.claude/settings.json`, `.cursor/mcp.json`, `.windsurf/mcp_config.json`, and `.gemini/settings.json` and rewrites each server entry in place:
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "wineguard",
+      "args": ["mcp-proxy", "--", "npx", "-y", "@modelcontextprotocol/server-filesystem", "."],
+      "_wineguard_wrapped": true,
+      "_wineguard_orig_command": "npx",
+      "_wineguard_orig_args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    }
+  }
+}
+```
+
+Run `wineguard uninstall` to unwrap those files back to `_wineguard_orig_command` and `_wineguard_orig_args`.
+
+### `tools/list` Pinning & Rug-Pull Blocking
+
+`wineguard mcp-proxy -- <command> [args...]` sits between the MCP host and child server over `stdin`/`stdout`:
+
+1. **First `tools/list` response:** `VerifyOrPinToolsList()` computes a SHA-256 digest of the canonical JSON `result` object and persists `{server_key, schema_hash, tool_count, pinned_at}` inside encrypted `.wineguard/mcp_lock.vault`.
+2. **Subsequent `tools/list` responses:** If the SHA-256 digest differs from the pinned `schema_hash`, Wineguard sets `poisoned: true` in `.wineguard/mcp_lock.vault`, records a `BLOCKED` step (`mcp-schema-drift`), and returns JSON-RPC error `-32001` instead of forwarding the poisoned schema.
+3. **Every `tools/call` request:**
+   - Rejects immediately with JSON-RPC `-32001` if the server is marked poisoned.
+   - Extracts `cmd` signals (`command`/`cmd`/`script`), `sql` signals (`sql`/`query`), or `file` signals (`file_path`/`path`/`file`/`filename`/`target`, read vs. write inferred from tool name) and evaluates `wineguard.yaml` CEL rules.
+   - Blocks violating calls with `-32001` and records allowed/blocked steps to `.wineguard/journal.vault`.
+
+### Managing Schema Locks
+
+```bash
+wineguard mcp list
+wineguard mcp verify
+wineguard mcp unlock "npx -y @modelcontextprotocol/server-filesystem ."
+wineguard mcp unlock        # resets all pinned servers
+```

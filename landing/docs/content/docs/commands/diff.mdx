@@ -1,0 +1,68 @@
+---
+title: wineguard diff
+description: Compute unified file diffs for a step or revision range with rename detection, binary notices, and intra-line highlighting.
+---
+
+## Synopsis
+
+```bash
+wineguard diff [<rev> | <revA>..<revB>] [--no-pager] [--no-color] [--repo <path>] [-- <pathspec>...]
+```
+
+## How It Works
+
+When passed a single revision `<rev>` (defaulting to `HEAD`), `DiffRange()` finds the nearest preceding `ALLOWED`/`WARNED` snapshot in `.wineguard/journal.vault` and diffs `prevTree -> targetTree`. When passed `<revA>..<revB>`, it resolves both endpoints via `ResolveRev()` and compares their trees directly inside `.wineguard/objects/`. `diffTrees()` detects exact-blob renames (`rename from` / `rename to`), flags binary files (`Binary files a/... and b/... differ`) using Git's 8 KB null-byte check, computes Myers unified hunks, and highlights changed word tokens on TTYs unless `--no-color` is active.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `[<rev>]` | `HEAD` | Show diff introduced at `<rev>` against the prior valid snapshot. |
+| `[<revA>..<revB>]` | — | Compare snapshot tree at `<revA>` against `<revB>`. |
+| `-- <pathspec>...` | none | Restrict diff output to matching file or directory prefixes. |
+| `--no-pager` | `false` | Bypass `$PAGER` pagination. |
+| `--no-color` | `false` | Disable ANSI diff and word-highlight colors. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Show changes introduced at `HEAD`:
+
+```bash
+wineguard diff
+```
+
+```text
+--- a/src/auth.ts
++++ b/src/auth.ts
+@@ -14,3 +14,4 @@
+ export function verifyToken(raw: string): Claims {
+-  return decodeUnsafe(raw);
++  return verifyJWT(raw, process.env.JWT_SECRET);
+ }
+```
+
+Compare two specific steps directly:
+
+```bash
+wineguard diff 2..6
+```
+
+Compare a branch or tag against `HEAD` limited to `src/`:
+
+```bash
+wineguard diff v1-baseline..HEAD -- src/
+```
+
+Compare against `ORIG_HEAD` without color or pager for patch piping:
+
+```bash
+wineguard diff ORIG_HEAD..HEAD --no-color --no-pager
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Diff computed and printed cleanly. |
+| `1` | Either revision endpoint could not be resolved or tree object is missing. |

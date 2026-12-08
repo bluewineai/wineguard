@@ -1,0 +1,73 @@
+---
+title: wineguard config
+description: Inspect, update top-level keys, and compile-validate CEL rules in wineguard.yaml.
+---
+
+## Synopsis
+
+```bash
+wineguard config <list | get <key> | set <key> <value> | validate> [--repo <path>] [-h | --help]
+wineguard policy <validate | test [--tool <tool>] [--file <path>] [--cmd <cmd>]>
+```
+
+## How It Works
+
+`config` loads `wineguard.yaml` via `config.LoadPolicy()`. `list` marshals the normalized `PolicyConfig` struct as YAML; `get` and `set` inspect or mutate top-level keys (`mode`, `confirm_timeout`, `on_timeout`, plus read-only `workspace_id` and `workspace_slug` in `get`); `validate` compiles every rule in `rules` via `policy.NewCELEngine()` and verifies every expression returns `bool`. The companion `policy test` command runs `ExtractFileSignals`, `ExtractCommandSignals`, or `ExtractSQLSignals` and prints the first-match-wins verdict.
+
+## Flags & Arguments
+
+| Subcommand / Flag | Default | Effect |
+| --- | --- | --- |
+| `list` | — | Print parsed `wineguard.yaml` as YAML. |
+| `get <key>` | required `<key>` | Print value of `mode`, `confirm_timeout`, `on_timeout`, `workspace_id`, or `workspace_slug`. |
+| `set <key> <value>` | required `<key> <value>` | Update `mode`, `confirm_timeout`, or `on_timeout` and save `wineguard.yaml`. |
+| `validate` | — | Compile all CEL rules in `wineguard.yaml` and fail on syntax or type errors. |
+| `policy test --tool <t> --file <p> --cmd <c>` | `--tool Read` | Simulate CEL verdict for `Read`, `Write`/`Edit`, `Bash`/`Shell`, or `SQL`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Validate all CEL expressions after editing `wineguard.yaml`:
+
+```bash
+wineguard config validate
+```
+
+```text
+Policy valid: 7 CEL rule(s) compiled.
+```
+
+Read and update `confirm_timeout` and `on_timeout`:
+
+```bash
+wineguard config get confirm_timeout
+wineguard config set confirm_timeout 90s
+wineguard config set on_timeout allow
+```
+
+```text
+45s
+```
+
+Print the active normalized configuration:
+
+```bash
+wineguard config list
+```
+
+Simulate a policy rule without invoking an agent:
+
+```bash
+wineguard policy test --tool SQL --cmd "DELETE FROM sessions"
+```
+
+```text
+Verdict: BLOCK (rule=rule-6) UPDATE/DELETE without a WHERE clause is blocked.
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Config read, updated, or validated with zero errors. |
+| `1` | Unknown config key, invalid YAML, or CEL compilation error. |

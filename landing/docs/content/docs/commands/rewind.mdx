@@ -1,0 +1,62 @@
+---
+title: wineguard rewind
+description: Restore workspace files back to a historical step snapshot.
+---
+
+## Synopsis
+
+```bash
+wineguard rewind <rev> [--include-self] [--skip <id1,id2>] [--skip-files <glob,...>] [-p | --patch] [--repo <path>]
+```
+
+## How It Works
+
+`RewindWithOptions()` resolves `<rev>` in `.wineguard/journal.vault` (walking back one valid snapshot if `--include-self` is passed), writes the current `HEAD` to `.wineguard/ORIG_HEAD`, and creates a `pre-rewind` backup commit in `.wineguard/objects/`. It restores the target tree (or launches interactive `[y,n,q,a,d,s,?]` hunk restore with `-p`) and optionally re-applies `--skip` steps on top using 3-way merge (`apply3WayTreeConflicts`). Finally, it creates a `REWOUND` journal record and appends to `.wineguard/reflog.vault`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<rev>` | required | Target step ID or revision (`1`, `HEAD~2`, `ORIG_HEAD`, `HEAD@{1}`, `<branch>`, `<tag>`, `<sha>`). |
+| `--include-self` | `false` | Also revert `<rev>` itself by targeting the nearest preceding `ALLOWED` or `WARNED` snapshot. |
+| `--skip <id1,id2>` | none | Step IDs to skip during SQL compensation replay and re-apply onto the rewound tree via 3-way merge. |
+| `--skip-files <glob,...>` | none | Files or globs to preserve untouched during workspace tree restoration. |
+| `-p`, `--patch` | `false` | Interactively select hunks to restore (`[y,n,q,a,d,s,?]`). |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Rewind workspace files and SQL rows back to step `3`:
+
+```bash
+wineguard rewind 3
+```
+
+```text
+Rewound workspace and database to: 3
+```
+
+Revert step `6` and everything after it using `--include-self`:
+
+```bash
+wineguard rewind 6 --include-self
+```
+
+Rewind to step `2` while keeping changes from steps `5` and `7` and excluding `.env.local`:
+
+```bash
+wineguard rewind 2 --skip 5,7 --skip-files .env.local
+```
+
+Roll back an accidental `rewind` immediately using `ORIG_HEAD` (no separate `--abort` flag is needed because `pre-rewind` and `ORIG_HEAD` are saved automatically):
+
+```bash
+wineguard rewind ORIG_HEAD
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Workspace and database compensations restored. |
+| `1` | Target `<rev>` invalid, `--include-self` invoked on baseline step `#1`, DB compensation failed, or restore error. |

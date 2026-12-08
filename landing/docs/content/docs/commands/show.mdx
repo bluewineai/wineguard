@@ -1,0 +1,75 @@
+---
+title: wineguard show
+description: Inspect step metadata, entry hash, policy reason, and unified diff for any revision specifier.
+---
+
+## Synopsis
+
+```bash
+wineguard show <rev> [--no-pager] [--no-color] [--repo <path>] [-- <pathspec>...]
+```
+
+## How It Works
+
+`show` requires a revision argument (`<rev>`), resolves it via `ResolveRev()` (supporting step IDs, `HEAD`, `HEAD~N`, `ORIG_HEAD`, `HEAD@{N}`, branch names, tags, and snapshot hash prefixes), and prints the step's metadata (`StepID`, `SnapshotHash`, `Timestamp`, `Branch`, `Agent`/`Tool`, `Decision`, `Target`, `EntryHash`, `Reason`). It then calls `DiffRange()` against the nearest preceding `ALLOWED`/`WARNED` snapshot in the journal and formats unified Myers diffs with intra-line word highlighting, piped through `$PAGER` when output exceeds 24 lines on a TTY.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<rev>` | required | Target step or ref expression (`4`, `@step-4`, `HEAD`, `HEAD~1`, `ORIG_HEAD`, `HEAD@{0}`, `<branch>`, `<tag>`, `<sha>`). |
+| `-- <pathspec>...` | none | Restrict the displayed diff to matching file or directory prefixes. |
+| `--no-pager` | `false` | Print directly to `stdout` without invoking `$PAGER`. |
+| `--no-color` | `false` | Disable ANSI diff and status colors. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Show metadata and full diff for `HEAD`:
+
+```bash
+wineguard show HEAD
+```
+
+```text
+Step #4 (9e23ab4011d8)
+Timestamp : 2026-11-30T14:22:09Z
+Branch    : main
+Agent/Tool: claude / Edit
+Status    : ALLOWED
+Target    : src/routes.ts
+EntryHash : 7d18c4a120b9f11e...
+
+--- a/src/routes.ts
++++ b/src/routes.ts
+@@ -12,2 +12,5 @@
+ export function registerRoutes(app: Express) {
++  app.use(requireAuth);
+   app.get("/health", healthHandler);
+ }
+```
+
+Inspect a blocked step two entries back without opening a pager:
+
+```bash
+wineguard show HEAD~2 --no-pager
+```
+
+Filter the diff output of step `8` to `src/api/`:
+
+```bash
+wineguard show 8 -- src/api/
+```
+
+Inspect the state saved before the last recovery operation:
+
+```bash
+wineguard show ORIG_HEAD
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Step metadata and diff printed cleanly. |
+| `1` | Missing `<rev>`, unresolvable revision, or missing commit/tree object. |

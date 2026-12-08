@@ -1,0 +1,53 @@
+---
+title: wineguard checkout
+description: Switch the active shadow branch and restore its committed tree from .wineguard/objects/.
+---
+
+## Synopsis
+
+```bash
+wineguard checkout <branch> [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`Checkout()` reads the commit hash stored at `.wineguard/refs/heads/<branch>`, saves the current `HEAD` commit hash to `.wineguard/ORIG_HEAD`, restores the target branch's `TreeObject` onto the working directory via `restoreTreeUnlocked()`, and updates `.wineguard/HEAD` to `ref: refs/heads/<branch>`. It records a `checkout` entry in `.wineguard/reflog.vault`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<branch>` | required | Existing shadow branch in `.wineguard/refs/heads/` to activate. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Switch back to `main` after testing an experimental shadow branch:
+
+```bash
+wineguard checkout main
+```
+
+```text
+Switched to shadow branch: main
+```
+
+Switch to an alternate branch and check status:
+
+```bash
+wineguard checkout exp-auth-rewrite
+wineguard status
+```
+
+Recover the previous branch position via `ORIG_HEAD` if needed:
+
+```bash
+wineguard rewind ORIG_HEAD
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Switched `HEAD` and restored target branch tree. |
+| `1` | Target `<branch>` not found or tree restoration failed. |

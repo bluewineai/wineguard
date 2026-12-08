@@ -1,0 +1,77 @@
+---
+title: wineguard log
+description: Display the encrypted step journal with compact one-line output, pathspec filtering, interactive TUI launch, or JSON export.
+---
+
+## Synopsis
+
+```bash
+wineguard log [limit] [-n | --max-count <N>] [--oneline] [-i | --interactive] [--json] [--no-pager] [--no-color] [--repo <path>] [-- <pathspec>...]
+```
+
+## How It Works
+
+`log` acquires `.wineguard/state.lock`, decrypts `.wineguard/journal.vault`, and filters records by trailing `-- <pathspec>...` prefixes or substrings (`matchesPathspecs()`). Default output renders a reverse-chronological Unicode table (`STEP`, `TIME`, `BRANCH`, `AGENT`, `TOOL`, `VERDICT`, `SNAP`, `TARGET`) via `ui.RenderTable()`, whereas `--oneline` or pathspec-filtered calls render chronological `LogFiltered()` lines (showing rule reasons and SQL compensation counts). Output exceeding 24 lines on a TTY is piped through `$PAGER` (`less -FRX` by default) unless `--no-pager` is set.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `[limit]` | `25` | Positional positive integer overriding `--max-count` / `-n`. |
+| `-n`, `--max-count <N>` | `25` | Maximum number of recent steps to display. |
+| `--oneline` | `false` | Render compact `<step_id> <snap> <verdict> <tool> <target>` lines. |
+| `-i`, `--interactive` | `false` | Launch the interactive split-pane `wineguard tui` step browser. |
+| `-- <pathspec>...` | none | Filter steps whose `target` matches any specified file or directory prefix. |
+| `--json` | `false` | Emit JSON array of `StepRecord` objects. |
+| `--no-pager` | `false` | Print directly to `stdout` without invoking `$PAGER`. |
+| `--no-color` | `false` | Disable ANSI colors. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Show the last 25 steps in table format:
+
+```bash
+wineguard log
+```
+
+```text
+┌──────┬──────────┬────────┬────────┬──────┬─────────┬──────────┬────────────────────────┐
+│ STEP │ TIME     │ BRANCH │ AGENT  │ TOOL │ VERDICT │ SNAP     │ TARGET                 │
+├──────┼──────────┼────────┼────────┼──────┼─────────┼──────────┼────────────────────────┤
+│    4 │ 14:22:09 │ main   │ claude │ Edit │ ALLOWED │ 9e23ab40 │ src/routes.ts          │
+│    3 │ 14:21:55 │ main   │ claude │ Read │ BLOCKED │ 4c81d910 │ .env                   │
+│    2 │ 14:21:12 │ main   │ claude │ Edit │ ALLOWED │ 4c81d910 │ src/auth.ts            │
+│    1 │ 14:20:01 │ main   │ cli    │ Init │ ALLOWED │ a91f0c2e │ baseline workspace...  │
+└──────┴──────────┴────────┴────────┴──────┴─────────┴──────────┴────────────────────────┘
+```
+
+Show the last 10 steps touching `src/` in compact one-line format:
+
+```bash
+wineguard log -n 10 --oneline -- src/
+```
+
+```text
+2    4c81d9103f44 ALLOWED   Edit       src/auth.ts
+4    9e23ab4011d8 ALLOWED   Edit       src/routes.ts
+```
+
+Export the latest 5 steps as JSON without a pager:
+
+```bash
+wineguard log 5 --json --no-pager
+```
+
+Launch the interactive TUI directly from `log`:
+
+```bash
+wineguard log -i
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Journal displayed (or TUI exited cleanly). |
+| `1` | `.wineguard/journal.vault` empty, missing, or unreadable. |

@@ -1,0 +1,63 @@
+---
+title: wineguard fork
+description: Create and switch to a counterfactual shadow branch in .wineguard/refs/heads/.
+---
+
+## Synopsis
+
+```bash
+wineguard fork <branch> [--from <rev>] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`Fork()` creates `.wineguard/refs/heads/<branch>` pointing to the current `HEAD` commit hash—or to `<rev>`'s `SnapshotHash` when `--from` is provided—and updates `.wineguard/HEAD` to `ref: refs/heads/<branch>`. When `--from` is specified, it also restores the workspace files to that revision's tree in `.wineguard/objects/`. It then appends a `fork` entry to `.wineguard/reflog.vault` and a `Fork` step (`ALLOWED`) to `.wineguard/journal.vault`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<branch>` | required | Name of the counterfactual shadow branch to create and activate. |
+| `--from <rev>` | current `HEAD` | Starting revision (`<step-id>`, `HEAD~N`, `ORIG_HEAD`, `<branch>`, `<tag>`, `<sha>`) to branch from and check out. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Fork a shadow branch from the current `HEAD`:
+
+```bash
+wineguard fork exp-auth-rewrite
+```
+
+```text
+Forked and switched to shadow branch: exp-auth-rewrite
+```
+
+Fork from historical step `4` and restore the workspace to that snapshot:
+
+```bash
+wineguard fork exp-from-step4 --from 4
+```
+
+```text
+Forked and switched to shadow branch: exp-from-step4
+```
+
+Verify active shadow branch afterward:
+
+```bash
+wineguard branch
+```
+
+```text
+* exp-from-step4
+  exp-auth-rewrite
+  main
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Shadow branch created and set as `HEAD`. |
+| `1` | Missing `<branch>`, unresolvable `--from <rev>`, or `.wineguard/` write error. |

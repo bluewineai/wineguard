@@ -1,0 +1,73 @@
+---
+title: wineguard search
+description: Search recorded step targets, tools, policy reasons, SQL compensations, and optional diff contents.
+---
+
+## Synopsis
+
+```bash
+wineguard search <pattern> [-S | --diff] [--limit <N>] [--json] [--no-pager] [--no-color] [--repo <path>]
+```
+
+## How It Works
+
+`SearchJournal()` decrypts `.wineguard/journal.vault` and performs a case-insensitive substring scan across each record's `Target`, `Tool`, `Reason`, and `DBCompensations` array. When `-S` (`--diff`) is set, it also diffs consecutive `ALLOWED`/`WARNED` trees in `.wineguard/objects/` and scans added (`+`) and removed (`-`) diff lines (skipping `+++`/`---` headers), returning the first matching diff line as `Excerpt`. Scanning stops once `--limit` matches are collected.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<pattern>` | required | Case-insensitive substring to search for. |
+| `-S`, `--diff` | `false` | Also scan added and removed diff lines across every step snapshot. |
+| `--limit <N>` | `50` | Maximum number of matching steps to return. |
+| `--json` | `false` | Emit JSON array of `{step_id, tool, target, excerpt}` objects (note: `search` defines its own `--json` flag). |
+| `--no-pager` | `false` | Bypass `$PAGER` pagination. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Search step targets, policy blocks, and SQL history for `users`:
+
+```bash
+wineguard search "users"
+```
+
+```text
+#8   SQL             UPDATE "users" SET "role" = 'member' WHERE rowid = 1;
+#11  Read            src/models/users.ts
+```
+
+Pickaxe search across historical added/removed diff lines for a symbol:
+
+```bash
+wineguard search --diff "calculateTotal"
+```
+
+```text
+#4   Edit            +  const total = calculateTotal(cart.items);
+#9   Edit            -  const total = calculateTotal(cart.items);
+```
+
+Limit results and emit JSON for scripting:
+
+```bash
+wineguard search -S "BUG_MARKER" --limit 5 --json
+```
+
+```json
+[
+  {
+    "step_id": 4,
+    "tool": "Write",
+    "target": "code.txt",
+    "excerpt": "+v4 BUG_MARKER"
+  }
+]
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Search completed (prints `No matching steps found.` when zero matches exist). |
+| `1` | Missing `<pattern>` or journal read/decrypt failure. |

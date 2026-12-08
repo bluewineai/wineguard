@@ -1,0 +1,75 @@
+---
+title: Overview & Architecture
+description: Local-first CEL policy firewall, stat-cached Zstandard shadow-Git object store, and deterministic 3-way file rollback.
+---
+
+Wineguard intercepts AI coding-agent tool calls before execution, evaluates declarative Google CEL policies from `wineguard.yaml`, snapshots workspace state into `.wineguard/` in under 15ms, and enables deterministic file rollback.
+
+All enforcement, confirmation prompts, snapshots, 3-way undo, rewind, and bisect happen locally on disk. Source files, diffs, and `.env` values never leave the workstation.
+
+## System Architecture
+
+```text
+  Claude Code / Cursor / Windsurf / Gemini CLI / Codex / MCP Client / CLI Agent
+        │
+        ├── PreToolUse / beforeShellExecution / pre_write_code ──► wineguard hook <agent>
+        ├── STDIO JSON-RPC (tools/list, tools/call) ─────────────► wineguard mcp-proxy -- <cmd>
+        └── Wrapped Shell (.env stripped, WG_SANDBOX=1) ─────────► wineguard run -- <cmd>
+                                      │
+                                      ▼
+                     CEL Engine (cel.dev/cel-go)
+                   evaluates wineguard.yaml top-to-bottom
+                      │          │            │          │
+                    ALLOW     MONITOR      CONFIRM     BLOCK
+                      │       (WARN)     (OS + App/   (exit 2 /
+                      │                   approve)    -32001)
+                      ▼          ▼            │
+              PostToolUse / Exec              └─► timeout ─► on_timeout (deny|allow)
+                      │
+                      ▼
+        ┌─────────────────── .wineguard/ ───────────────────┐
+        │ state.lock        (exclusive flock)               │
+        │ index.vault       (stat cache: mtime, size, blob) │
+        │ objects/          (Zstd blobs, trees, commits)    │
+        │ journal.vault     (SHA-256 hash-chained steps)    │
+        │ mcp_lock.vault    (pinned tools/list hashes)      │
+        │ reflog.vault      (HEAD@{N} moves)                │
+        │ stash.vault       (stashed tree snapshots)        │
+        └────────────────────────┬──────────────────────────┘
+                                 │  IPC (<5ms) ~/.wineguard/daemon.sock
+                                 ▼
+                      wineguard daemon (local watcher)
+                      fsnotify watcher (250ms debounce)
+```
+
+## How `.wineguard/` Snapshots Run in Under 15ms
+
+1. **Exclusive Locking:** `state.Engine` acquires `.wineguard/state.lock` via `flock` so concurrent hooks and `fsnotify` daemon refreshes cannot corrupt refs or vault files.
+2. **Stat-Cached Fast Path:** `captureWorkspaceTreeUnlocked()` loads `.wineguard/index.vault` and walks the repository while skipping `ignore` globs (`.git/**`, `.wineguard/**`, `node_modules/**`, `dist/**`, `*.log`, `._*`). Unchanged files whose `(mtime_ns, size, mode)` match an existing blob in `.wineguard/objects/` skip file reads, SHA-256 hashing, and Zstd compression.
+3. **Bounded Parallel Object Writes:** Modified files are dispatched across `2–8` worker goroutines (`runtime.NumCPU()`), prefixed with `blob <size>\0`, hashed with SHA-256, Zstandard-compressed (`klauspost/compress/zstd`), and written read-only (`0444`) to `.wineguard/objects/<xx>/<hash_rest>`.
+4. **Tree & Commit Chaining:** The sorted `TreeObject` and `CommitObject` (linking `parents`) are written into `.wineguard/objects/`, the active `.wineguard/refs/heads/<branch>` file is updated, and the `StepRecord` is appended to the SHA-256-chained `.wineguard/journal.vault`.
+5. **Packfile Compaction:** `wineguard gc` consolidates loose objects into `.wineguard/objects/pack/pack-<hash>.pack` (`WGPK` v1 format) and `.idx`, verifies every packed object's Zstd stream and SHA-256 digest, and prunes loose duplicates.
+
+## Local Disk vs. Telemetry Boundary
+
+| Artifact / Field | Storage Location | Encryption / Format | Leaves Workstation |
+| --- | --- | --- | --- |
+| Workspace blobs, trees, commits | `.wineguard/objects/` | SHA-256 addressed, Zstd compressed | Never |
+| Stat cache | `.wineguard/index.vault` | AES-256-GCM (HKDF-SHA256 machine key) | Never |
+| Step journal | `.wineguard/journal.vault` | AES-256-GCM, `prev_hash` SHA-256 chain | Never |
+| MCP `tools/list` schema locks | `.wineguard/mcp_lock.vault` | AES-256-GCM | Never |
+| Reflog & stash stacks | `.wineguard/reflog.vault`, `stash.vault` | AES-256-GCM | Never |
+| Branch, tag, `ORIG_HEAD`, conflict/bisect state | `.wineguard/refs/*`, `HEAD`, `ORIG_HEAD`, `*.json` | Plaintext JSON / hash refs | Never |
+| Auth tokens, device keys, Ed25519 seat license | `~/.wineguard/account.vault` | AES-256-GCM (`0600`) | Never (private keys stay local) |
+| Daemon telemetry envelope (opt-in via `login`) | WSS `/v1/tunnel` | `TelemetryEnvelope` JSON, Ed25519 signed | Metadata only: `event_id`, `workspace_id`, `machine_id`, `session_key`, HMAC-SHA256 `repo_hash`, `branch`, `agent_name`, `step_number`, `snapshot_hash`, `tool_name`, HMAC-SHA256 `target_path_or_cmd`, `verdict`, `rule_label`, `file_ext`, `runtime_mode`, `lines_added`, `lines_deleted`, `latency_ms`, `created_at` |
+
+## Vault Cryptography
+
+All `.vault` files are encrypted by `cli/internal/vault/crypto.go` using AES-256-GCM with per-purpose 32-byte keys derived via RFC 5869 HKDF-SHA256 from the host machine seed (`<hostname>|<os>|<arch>|<machine-id>`) and the vault purpose tag (`journal`, `reflog`, `stash`, `mcp_lock`, `wineguard-index-v1`, `account`) bound as GCM Additional Authenticated Data (AAD).
+
+## Next Steps
+
+- [Quickstart](/docs/quickstart) — Install the CLI, initialize a repository, inspect steps, and run your first 3-way undo.
+- [Core Workflows](/docs/workflows/agent-hooks-and-mcp) — Wire Claude Code, Cursor, Windsurf, Gemini CLI, MCP servers, monitor mode, and surgical recovery.
+- [`wineguard.yaml` Reference](/docs/configuration) — Policy schema, rule precedence, runtime modes, and CEL signals.
+- [CLI Command Reference](/docs/commands) — Global flags, revision specifiers, and command-by-command reference.

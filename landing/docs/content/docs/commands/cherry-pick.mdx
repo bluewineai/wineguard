@@ -1,0 +1,66 @@
+---
+title: wineguard cherry-pick
+description: Apply a single step's forward diff onto the active shadow branch via 3-way merge.
+---
+
+## Synopsis
+
+```bash
+wineguard cherry-pick <rev> [--repo <path>]
+wineguard cherry-pick --abort | --continue [--repo <path>]
+```
+
+## How It Works
+
+`CherryPick()` resolves `<rev>`, locates its nearest preceding `ALLOWED`/`WARNED` snapshot (`parentTree`) and its target snapshot (`stepTree`) in `.wineguard/objects/`, saves `HEAD` to `.wineguard/ORIG_HEAD`, and writes a `pre-cherry-pick` backup snapshot. It applies `parentTree -> stepTree` onto the current working tree using `apply3WayTreeConflicts`. If overlapping edits occur, conflicts are written to disk (`<<<<<<< HEAD` / `>>>>>>> cherry-pick step-<id>`) and `.wineguard/CONFLICT_STATE.json` with exit code `1`; otherwise it records a `CherryPick` step (`ALLOWED`) and appends to `.wineguard/reflog.vault`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<rev>` | required (unless `--abort`/`--continue`) | Revision of the step to port onto the active branch. |
+| `--abort` | `false` | Restore `PreOpHash` snapshot from `.wineguard/CONFLICT_STATE.json` and cancel the cherry-pick. |
+| `--continue` | `false` | Verify conflict markers and binary conflicts are resolved, then commit `CherryPickContinue`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Port step `9` from an experimental branch onto `main`:
+
+```bash
+wineguard checkout main
+wineguard cherry-pick 9
+```
+
+```text
+Cherry-picked step: 9
+```
+
+Resolve conflicts after a conflicted cherry-pick and finalize:
+
+```bash
+wineguard status --short
+wineguard resolve src/config.ts --theirs
+wineguard cherry-pick --continue
+```
+
+```text
+Completed cherry-pick after conflict resolution.
+```
+
+Abort an in-progress conflicted cherry-pick:
+
+```bash
+wineguard cherry-pick --abort
+```
+
+```text
+Aborted cherry-pick and restored workspace.
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Cherry-pick applied (or aborted/continued) cleanly. |
+| `1` | Conflict encountered, missing `<rev>` snapshot, or no active cherry-pick conflict. |

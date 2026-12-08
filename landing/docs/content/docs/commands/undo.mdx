@@ -1,0 +1,78 @@
+---
+title: wineguard undo
+description: Surgically revert only the changes introduced at a step via 3-way Myers merge while preserving subsequent edits.
+---
+
+## Synopsis
+
+```bash
+wineguard undo <rev> [-p | --patch] [--skip-files <glob,...>] [--repo <path>] [-- <pathspec>...]
+wineguard undo --abort | --continue [--repo <path>]
+```
+
+## How It Works
+
+`UndoWithOptions()` resolves `<rev>`, locates the preceding valid snapshot (`stepBeforeTree`) and the target snapshot (`stepAfterTree`) in `.wineguard/objects/`, saves `HEAD` to `.wineguard/ORIG_HEAD`, and writes a `pre-undo` backup snapshot. It then executes `apply3WayTreeConflicts(stepAfterTree, stepBeforeTree, ...)` using `Merge3Way` (Myers diff) so later edits on untouched lines are preserved—even when line numbers shifted—and newly created files are deleted with empty parent directories pruned. If overlapping edits conflict, `undo` writes `<<<<<<< current` / `=======` / `>>>>>>> undo step-<id>` markers (for text files only; binary files never receive text markers), saves `.wineguard/CONFLICT_STATE.json`, and exits `1`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<rev>` | required (unless `--abort`/`--continue`) | Step ID or revision specifier (`8`, `@step-8`, `HEAD`, `HEAD~1`, `ORIG_HEAD`, `<sha>`). |
+| `-p`, `--patch` | `false` | Interactively select hunks to revert (`[y,n,q,a,d,s,?]`, with `s` splitting context-separated changes; `[y,n,q,a]` for binaries). |
+| `--skip-files <glob,...>` | none | Comma-separated or repeated filenames/globs excluded from file restoration. |
+| `-- <pathspec>...` | none | Restrict file undo to paths matching the given prefixes or substrings. |
+| `--abort` | `false` | Restore the `PreOpHash` snapshot from `.wineguard/CONFLICT_STATE.json` and clear the conflict. |
+| `--continue` | `false` | Verify all conflict markers and binary conflicts are resolved, and record `UndoContinue`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Surgically undo step `8` while keeping edits from steps `9–12`:
+
+```bash
+wineguard undo 8
+```
+
+```text
+Undid 8 cleanly.
+```
+
+Interactively select or split hunks while undoing `HEAD`:
+
+```bash
+wineguard undo HEAD -p
+```
+
+```text
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -42,3 +42,3 @@
+-  timeout: 120000,
++  timeout: 5000,
+Apply this hunk? [y,n,q,a,d,s,?] s
+```
+
+Undo step `12` only inside `src/api/` while skipping lockfiles:
+
+```bash
+wineguard undo 12 --skip-files package-lock.json -- src/api/
+```
+
+Recover from a conflicted `undo` by resolving or aborting:
+
+```bash
+wineguard undo 5
+# Error: 3-way undo conflict: overlapping edits in working tree; resolve conflict markers (<<<<<<< current)
+wineguard resolve assets/logo.png --ours
+wineguard undo --continue
+# Or roll back entirely:
+wineguard undo --abort
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Step undone cleanly (or conflict aborted/completed). |
+| `1` | 3-way merge conflict encountered, invalid `<rev>`, or no active undo conflict for `--abort`/`--continue`. |

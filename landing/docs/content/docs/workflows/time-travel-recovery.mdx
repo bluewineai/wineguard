@@ -1,0 +1,97 @@
+---
+title: Time-Travel Recovery
+description: Choose between surgical 3-way undo and full workspace rewind, split hunks interactively, resolve conflicts, use ORIG_HEAD and reflog, cherry-pick steps, and bisect regressions.
+---
+
+Wineguard stores every snapshot tree in `.wineguard/objects/` and provides two distinct rollback primitives plus branch/cherry-pick/bisect tools.
+
+## `undo` vs. `rewind`
+
+| Dimension | `wineguard undo <rev>` | `wineguard rewind <rev>` |
+| --- | --- | --- |
+| Scope | Reverts only the diff introduced by `<rev>` | Restores entire workspace + DB state to `<rev>` |
+| Later edits | Preserved via 3-way Myers merge (`Merge3Way`) | Reverted (unless preserved with `--skip` or `--skip-files`) |
+| DB compensations | Replays SQL compensations recorded on `<rev>` | Replays SQL compensations in reverse order down to `<rev>` |
+| Conflict handling | Writes `<<<<<<< current` markers + `CONFLICT_STATE.json`; supports `--abort`/`--continue` | Overwrites workspace to target tree (3-way conflicts only possible when `--skip` re-applies steps) |
+| Backup pointer | Writes `ORIG_HEAD`, `pre-undo` commit, and `reflog` entry | Writes `ORIG_HEAD`, `pre-rewind` commit, and `reflog` entry |
+
+## Surgical 3-Way `undo`
+
+`UndoWithOptions()` loads `stepBeforeTree` and `stepAfterTree` from `.wineguard/objects/` and runs `Merge3Way(current, stepAfterTree, stepBeforeTree)` using Eugene Myers' `O((N+M)D)` line diff.
+
+- If step #4 modified lines 40–42 and step #5 later prepended 25 lines at the top of the file, `undo 4` locates the shifted lines at 65–67 and reverts only step #4 while keeping step #5's header lines.
+- If `<rev>` created a new file and the workspace file is still unchanged, `undo` deletes the file and prunes empty parent directories.
+- Scope `undo` to specific paths or skip files:
+
+```bash
+wineguard undo 8 -- src/app.ts src/lib/
+wineguard undo 8 --skip-files package-lock.json,*.generated.ts
+```
+
+## Full-State `rewind`
+
+Restore workspace files back to `<rev>`:
+
+```bash
+wineguard rewind 4
+wineguard rewind 4 --include-self          # roll back to the valid snapshot before step 4
+wineguard rewind 2 --skip 5,7              # rewind to step 2, then 3-way re-apply steps 5 and 7
+wineguard rewind 2 --skip-files .env.local # keep matching files untouched during restore
+```
+
+- `--include-self` walks backward from `<rev>` to the nearest prior `ALLOWED` or `WARNED` snapshot (fails on step #1).
+- `--skip <ids>` skips restoring those step IDs and re-applies each skipped step's forward diff onto the rewound tree using `apply3WayTreeConflicts`.
+
+## Interactive Hunk Splitting (`-p` / `--patch`)
+
+Both `undo -p` and `rewind -p` run `applyInteractiveTreeRestore()`, prompting hunk-by-hunk:
+
+```text
+Apply this hunk? [y,n,q,a,d,s,?]
+```
+
+| Key | Action |
+| --- | --- |
+| `y` | Apply this hunk to the workspace |
+| `n` | Skip this hunk |
+| `s` | Split a hunk containing multiple changes separated by context lines (`SplitHunk()`) |
+| `a` | Apply this hunk and all remaining hunks across files |
+| `d` | Skip this hunk and all remaining hunks in the current file |
+| `q` | Quit interactive patch session |
+| `?` | Print key legend |
+
+Binary files prompt `[y,n,q,a]` without line diffs.
+
+## Conflict Resolution (`resolve`, `--abort`, `--continue`)
+
+When `undo`, `cherry-pick`, or `merge` hits overlapping edits:
+- Text files receive standard `<<<<<<<` / `=======` / `>>>>>>>` markers and are registered in `.wineguard/CONFLICT_STATE.json`.
+- Binary files (detected by a null byte in the first 8 KB) are **never** corrupted with text markers; both `OursBlob` and `TheirsBlob` hashes are stored in `CONFLICT_STATE.json`.
+
+Inspect and resolve conflicts:
+
+```bash
+wineguard status                          # lists conflicted files as UU <path>
+wineguard resolve assets/logo.png --ours  # or --theirs (works for text and binary)
+wineguard undo --continue                 # verifies markers cleared and commits resolution
+# or roll back completely:
+wineguard undo --abort
+```
+
+## `ORIG_HEAD`, `reflog`, `cherry-pick`, and `bisect run`
+
+- **`ORIG_HEAD` & `reflog`:** Every `undo`, `rewind`, `cherry-pick`, `checkout`, and `merge` saves the prior commit hash to `.wineguard/ORIG_HEAD` and appends an entry to `.wineguard/reflog.vault` (up to 200 entries). Inspect with `wineguard reflog` and recover via `wineguard rewind ORIG_HEAD` or `wineguard rewind HEAD@{1}`.
+- **`cherry-pick`:** Apply a single step's forward diff from an experimental shadow branch onto the active branch:
+  ```bash
+  wineguard checkout main
+  wineguard cherry-pick 12
+  ```
+- **`bisect run`:** Binary search snapshot steps to isolate the exact step that broke a test or build:
+  ```bash
+  wineguard bisect start
+  wineguard bisect bad HEAD
+  wineguard bisect good 1
+  wineguard bisect run npm test
+  wineguard bisect reset
+  ```
+  `bisect run` treats exit code `0` as `good`, `125` as an abort/skip error, and any other non-zero exit code as `bad`.

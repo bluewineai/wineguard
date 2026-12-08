@@ -1,0 +1,30 @@
+# Secrets & local state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.wineguard/
+
+# macOS AppleDouble files
+._*
+.DS_Store
+
+# Binaries & build outputs
+cli/wineguard
+cli/dist/
+landing/.next/
+landing/out/
+landing/node_modules/
+landing/docs/node_modules/
+landing/docs/.next/
+landing/docs/.source/
+
+# Test artifacts
+*.sqlite
+*.db
+node_modules/
+.next/
+.source/
+build/
+.dart_tool/

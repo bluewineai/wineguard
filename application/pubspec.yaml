@@ -1,0 +1,47 @@
+name: wineguard
+description: "Wineguard Desktop — Time-Travel & Runtime Guardrail Console for AI Coding Agents"
+publish_to: 'none'
+version: 2.0.0+1
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  bloc: ^9.0.0
+  flutter_bloc: ^9.1.0
+  equatable: ^2.0.7
+  window_manager: ^0.7.2
+  path: ^1.9.1
+  crypto: ^3.0.8
+  http: ^1.6.0
+  yaml: ^3.1.4
+  url_launcher: ^6.3.3
+  package_info_plus: ^10.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  bloc_test: ^10.0.0
+
+flutter:
+  uses-material-design: false
+
+  assets:
+    - assets/logo.png
+
+  fonts:
+    - family: BricolageGrotesque
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque-Variable.ttf
+    - family: DMSans
+      fonts:
+        - asset: assets/fonts/DMSans-Variable.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf

@@ -1,0 +1,129 @@
+---
+title: wineguard.yaml Reference
+description: Complete schema, runtime modes, escalation timeout behavior, ignore patterns, command aliases, rule evaluation order, and CEL signal reference.
+---
+
+Wineguard reads repository configuration from `wineguard.yaml` at the repository root. If `wineguard.yaml` does not exist, `config.LoadPolicy()` falls back to the built-in default configuration (`DefaultPolicyConfig()`).
+
+## Full Annotated Schema
+
+```yaml
+version: 2
+workspace_id: 8f2a1d20-...    # bound Personal or Organization workspace UUID
+workspace_slug: acme-org      # bound workspace slug (updated via workspace switch)
+mode: enforce                 # enforce | monitor | unrestricted
+auto_checkpoint: true         # always forced true on load
+confirm_timeout: 45s          # Go duration string; overrides escalation_timeout_sec
+on_timeout: deny              # deny | allow
+
+ignore:
+  - .git/**
+  - .wineguard/**
+  - node_modules/**
+  - dist/**
+  - "*.log"
+  - "._*"
+
+aliases:
+  l: "log --oneline 15"
+  u: "undo"
+
+rules:
+  - id: allow-env-example
+    match: 'tool.category in ["read", "write"] && file.path == ".env.example"'
+    action: allow
+
+  - id: block-secrets
+    match: 'tool.category in ["read", "write"] && (file.path.startsWith(".env") || file.path.endsWith(".pem") || file.path.endsWith(".key") || file.outside_workspace)'
+    action: block
+    reason: "Credential files and paths outside workspace cannot be accessed by agents."
+
+  - id: confirm-config-edits
+    match: 'tool.category == "write" && file.path.startsWith("config/")'
+    action: confirm
+    reason: "Configuration edits require explicit local confirmation."
+
+  - id: monitor-docs
+    match: 'tool.category == "write" && file.path.startsWith("docs/")'
+    action: monitor
+    reason: "Documentation modified."
+```
+
+## Top-Level Fields
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `version` | `int` | `2` | Policy schema version (`0` normalizes to `2`). |
+| `workspace_id` | `string` | `""` | Bound Personal or Organization workspace UUID written by `wineguard init` or `wineguard workspace switch`. |
+| `workspace_slug` | `string` | `""` | Bound workspace slug written by `wineguard init` or `wineguard workspace switch`. |
+| `mode` | `string` | `enforce` | Runtime enforcement mode: `enforce`, `monitor`, or `unrestricted`. |
+| `auto_checkpoint` | `bool` | `true` | Records pre/post step snapshots into `.wineguard/objects/`; `LoadPolicy()` enforces `true`. |
+| `confirm_timeout` | `string` | `"45s"` | Go duration (`time.ParseDuration`, e.g. `30s`, `2m`) controlling how long `confirm` waits for OS dialog or CLI approval. |
+| `escalation_timeout_sec` | `int` | `45` | Legacy integer fallback in seconds when `confirm_timeout` is unset. |
+| `on_timeout` | `string` | `"deny"` | Fallback when a `confirm` prompt expires: `deny` (block with exit `2`) or `allow` (permit execution). `allow_in_monitor` is also accepted as `allow`. |
+| `ignore` | `[]string` | built-in list | Glob patterns excluded from workspace snapshots, `clean`, and `fsnotify` watching. `.git/`, `.wineguard/`, and `._*` are always appended by `LoadIgnorePatterns()`. |
+| `aliases` | `map[string]string` | `{}` | Command expansions resolved before Cobra parsing (`wineguard <alias> ...`). Built-in command names take precedence over aliases. |
+| `rules` | `[]CELRule` | 4 default rules | Ordered list of Google CEL rules (`policies` key is accepted as a legacy alias when `rules` is empty). |
+
+## Rule Schema & Evaluation Order
+
+Each rule object supports:
+
+| Key | Required | Description |
+| --- | --- | --- |
+| `id` | No | Rule identifier logged to `journal.vault` and telemetry (`rule-1`, `rule-2`, ... if omitted). |
+| `match` | Yes (or `when`) | Google CEL expression (`cel.dev/cel-go`) returning `bool`. |
+| `action` | Yes | Verdict keyword: `allow`, `monitor` (alias `warn`), `confirm` (alias `escalate`), or `block` (alias `deny`). |
+| `reason` | No (or `message`) | Human/agent message emitted on `monitor`, `confirm`, or `block`. |
+
+Rules evaluate **top-to-bottom (first-match-wins)**. Place narrow `allow` or `confirm` exceptions above broad `block` rules. If no rule matches, the implicit default verdict is `ALLOW`.
+
+If `WINEGUARD_OVERRIDE_TOKEN` is non-empty in the environment, `CELEngine.Evaluate()` skips `block` rules whose `reason` contains `"Protected path"`.
+
+### Action Behavior by Runtime Mode
+
+| Rule `action` | `enforce` mode | `monitor` mode | `unrestricted` mode |
+| --- | --- | --- | --- |
+| `allow` | Permits tool call, checkpoints step (`ALLOWED`) | Permits tool call, checkpoints step (`ALLOWED`) | Permits tool call, checkpoints step (`ALLOWED`) |
+| `monitor` (`warn`) | Permits tool call, prints warning to `stderr`, logs `WARNED` | Permits tool call, prints warning to `stderr`, logs `WARNED` | Bypassed (`ALLOWED`) |
+| `confirm` (`escalate`) | Prompts via native OS dialog + `wineguard approve` / `deny`; falls back to `on_timeout` | Downgraded to `WARNED` (non-blocking, exit `0`) | Bypassed (`ALLOWED`) |
+| `block` (`deny`) | Blocks tool call (`BLOCKED`, exit `2` / JSON-RPC `-32001`) | Downgraded to `WARNED` (non-blocking, exit `0`) | Bypassed (`ALLOWED`) |
+
+## CEL Signal Reference
+
+The CEL environment compiles expressions with `ext.Strings()` enabled (providing `.startsWith()`, `.endsWith()`, `.contains()`, `.lowerAscii()`, `.trim()`, `.split()`, etc.) and five typed maps:
+
+| Signal Variable | Type | Populated For | Mechanics & Values |
+| --- | --- | --- | --- |
+| `tool.name` | `string` | All | Tool identifier (`Read`, `Edit`, `Write`, `Bash`, `Run`, `MCP:<name>`). |
+| `tool.category` | `string` | All | One of `read`, `write`, `shell`, `mcp`, `network`. |
+| `file.path` | `string` | `read`, `write`, file `mcp` | Canonicalized workspace-relative slash path (`src/../.env` resolves to `.env`; symlinks resolved via `EvalSymlinks`). |
+| `file.rel_path` | `string` | `read`, `write`, file `mcp` | Identical alias for `file.path`. |
+| `file.abs_path` | `string` | `read`, `write`, file `mcp` | Canonicalized absolute slash path after resolving symlinks and parent segments. |
+| `file.outside_workspace` | `bool` | `read`, `write`, file `mcp` | `true` when resolved path escapes `repoRoot` (`..` or external path). |
+| `file.is_symlink` | `bool` | `read`, `write`, file `mcp` | `true` when `os.Lstat` detects `ModeSymlink` at target path. |
+| `cmd.raw` | `string` | `shell`, shell `mcp`, `run` | Whitespace-collapsed command string (`strings.Join(strings.Fields(raw), " ")`). |
+| `cmd.tokens` | `list<string>` | `shell`, shell `mcp`, `run` | Whitespace-split slice of tokens (`[]string`). |
+| `diff.lines_added` | `int` | Diff context | Added line count in signal context (`0` for pre-tool hooks). |
+| `diff.lines_deleted` | `int` | Diff context | Deleted line count in signal context (`0` for pre-tool hooks). |
+| `diff.assertions_delta` | `int` | Diff context | Assertion count delta in signal context. |
+| `session.tainted` | `bool` | All | Whether the session carries a taint flag (`false` by default in hook/proxy extractors). |
+| `session.step_count` | `int` | All | Total number of recorded steps currently in `.wineguard/journal.vault`. |
+
+## Validating and Testing Policies
+
+Compile all CEL rules and simulate tool evaluations locally before running an agent:
+
+```bash
+wineguard config validate
+wineguard policy test --tool Read --file src/../.env
+wineguard policy test --tool Bash --cmd "rm -rf /tmp/data"
+wineguard policy test --tool SQL --cmd "DELETE FROM users"
+```
+
+```text
+Policy valid: 7 CEL rule(s) compiled.
+Verdict: BLOCK (rule=rule-2) Credential files and paths outside workspace cannot be accessed by agents.
+Verdict: BLOCK (rule=rule-4) Destructive or credential-referencing shell command blocked.
+Verdict: BLOCK (rule=rule-6) UPDATE/DELETE without a WHERE clause is blocked.
+```

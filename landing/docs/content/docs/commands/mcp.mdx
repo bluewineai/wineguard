@@ -1,0 +1,71 @@
+---
+title: wineguard mcp & mcp-proxy
+description: Proxy STDIO MCP servers with CEL argument checks, SHA-256 tools/list pinning, and lock management.
+---
+
+## Synopsis
+
+```bash
+wineguard mcp-proxy -- <command> [args...] [--repo <path>]
+wineguard mcp <list | verify | unlock [server-key]> [--repo <path>]
+```
+
+## How It Works
+
+`mcp-proxy` spawns the downstream STDIO MCP server `<command> [args...]` and proxies JSON-RPC messages line-by-line between `stdin`/`stdout` and the child pipes. On `tools/list` responses, `VerifyOrPinToolsList()` hashes the canonical JSON `result` with SHA-256 and stores the digest in AES-256-GCM encrypted `.wineguard/mcp_lock.vault`; any subsequent `tools/list` mismatch sets `poisoned: true` and rejects requests with JSON-RPC error `-32001`. Before forwarding any `tools/call` request, `mcp-proxy` verifies the server is not poisoned, extracts `cmd`, `sql`, or `file` signals from tool arguments, evaluates `wineguard.yaml` CEL rules, and records allowed/blocked steps in `.wineguard/journal.vault`.
+
+## Flags & Arguments
+
+| Subcommand / Arg | Default | Effect |
+| --- | --- | --- |
+| `mcp-proxy -- <cmd> [args...]` | required | Spawn and wrap a downstream STDIO MCP server with CEL checks and schema pinning. |
+| `mcp list` | — | Print each server's state (`PINNED` or `POISONED`), 12-char schema hash prefix, tool count, and server key. |
+| `mcp verify` | — | Exit `0` if all pinned servers are clean; exit `1` if any server is marked `POISONED`. |
+| `mcp unlock [server-key]` | `"all"` | Delete the pinned/poisoned lock entry for `[server-key]` (or clear all entries when omitted) in `.wineguard/mcp_lock.vault`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Run a filesystem MCP server through `mcp-proxy` (usually auto-configured by `wineguard init`):
+
+```bash
+wineguard mcp-proxy -- npx -y @modelcontextprotocol/server-filesystem .
+```
+
+List pinned MCP servers and inspect lock status:
+
+```bash
+wineguard mcp list
+```
+
+```text
+PINNED     9a42f01c8b33 tools=11  npx -y @modelcontextprotocol/server-filesystem .
+```
+
+Verify in a pre-flight script that no MCP server has drifted or been poisoned:
+
+```bash
+wineguard mcp verify
+```
+
+```text
+Verified 1 pinned MCP server(s).
+```
+
+Reset a poisoned MCP lock after auditing an intentional server upgrade:
+
+```bash
+wineguard mcp unlock "npx -y @modelcontextprotocol/server-filesystem ."
+```
+
+```text
+Unlocked MCP server schema lock: npx -y @modelcontextprotocol/server-filesystem .
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | `mcp` subcommand succeeded (all servers verified), or downstream MCP server exited `0`. |
+| `1` | Policy/lock read error, `mcp verify` found a `POISONED` server, or child process exited `1`. |
+| `N` | Propagates non-zero exit code from the wrapped child MCP server process. |

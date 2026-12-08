@@ -1,0 +1,73 @@
+---
+title: wineguard merge
+description: Merge a counterfactual shadow branch into the active branch with conflict detection and --abort/--continue support.
+---
+
+## Synopsis
+
+```bash
+wineguard merge <branch> [--repo <path>]
+wineguard merge --abort | --continue [--repo <path>]
+wineguard merge-branch <branch> [--abort | --continue]
+```
+
+## How It Works
+
+`MergeBranch()` reads `.wineguard/refs/heads/<branch>`, saves `HEAD` to `.wineguard/ORIG_HEAD`, writes a `pre-merge` backup snapshot, and applies the branch tree onto the current working tree via `apply3WayTreeConflicts`. If overlapping edits conflict, it writes `<<<<<<< <current-branch>` / `>>>>>>> <branch>` markers for text files, stores binary/text conflict metadata in `.wineguard/CONFLICT_STATE.json`, and exits `1`. Otherwise, it creates a `MergeBranch` snapshot commit, appends to `.wineguard/reflog.vault`, and records an `ALLOWED` step.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `<branch>` | required (unless `--abort`/`--continue`) | Source shadow branch to merge into the active branch. |
+| `--abort` | `false` | Restore `PreOpHash` snapshot from `.wineguard/CONFLICT_STATE.json` and discard the merge. |
+| `--continue` | `false` | Confirm all conflict markers and binary conflicts are resolved, then finalize `MergeContinue`. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Merge an experimental shadow branch back into `main`:
+
+```bash
+wineguard checkout main
+wineguard merge exp-oauth2
+```
+
+```text
+Merged shadow branch: exp-oauth2
+```
+
+Use the backward-compatible `merge-branch` alias:
+
+```bash
+wineguard merge-branch exp-oauth2
+```
+
+Resolve a conflict and finish the merge:
+
+```bash
+wineguard status --short
+wineguard resolve config/app.json --theirs
+wineguard merge --continue
+```
+
+```text
+Completed merge after conflict resolution.
+```
+
+Abort a conflicted merge and restore the pre-merge workspace:
+
+```bash
+wineguard merge --abort
+```
+
+```text
+Aborted merge and restored pre-merge workspace.
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Merge completed (or aborted/continued) cleanly. |
+| `1` | Merge conflict encountered, `<branch>` missing, or no active merge conflict for `--abort`/`--continue`. |

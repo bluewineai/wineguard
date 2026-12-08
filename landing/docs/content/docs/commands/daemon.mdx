@@ -1,0 +1,66 @@
+---
+title: wineguard daemon
+description: Run the background fsnotify repo watcher and local IPC socket daemon.
+---
+
+## Synopsis
+
+```bash
+wineguard daemon [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`RunDaemon()` launches `StartRepoWatcher()` (watching all registered projects in `~/.wineguard/repos.json` via `fsnotify` with a 250ms debounce to refresh `.wineguard/index.vault`), and opens the local Unix socket `~/.wineguard/daemon.sock` (`0600`) for sub-5ms `EmitStepAsync` IPC. OS user-service wrappers (`~/Library/LaunchAgents/dev.bluewine.wineguard.plist` on macOS, `~/.config/systemd/user/wineguard.service` on Linux) are managed by `wineguard doctor --fix`.
+
+## Flags & Arguments
+
+| Flag / Environment Variable | Default | Effect |
+| --- | --- | --- |
+| `--repo <path>` | current directory | Default repository root used when journal polling or unhashed policy sync runs. |
+| `WINEGUARD_MIDDLEWARE_URL` | from `account.vault` | Override outbound WebSocket middleware host (`https` -> `wss`, `http` -> `ws`). |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Run the daemon interactively in the foreground for debugging:
+
+```bash
+wineguard daemon
+```
+
+```text
+Wineguard daemon connected to wss://middleware.bluewine.dev/v1/tunnel (machine=mach_019a4f2c)
+```
+
+Check daemon socket and service status using Wineguard diagnostics:
+
+```bash
+wineguard status
+wineguard doctor
+```
+
+Manage the OS user service installed by `wineguard login` on macOS (`launchd`) or Linux (`systemd`):
+
+```bash
+# macOS: check status or restart LaunchAgent
+launchctl list | grep bluewine
+launchctl kickstart -k gui/$(id -u)/dev.bluewine.wineguard
+
+# Linux: check status, stop, start, or restart user service
+systemctl --user status wineguard.service
+systemctl --user restart wineguard.service
+```
+
+Ensure or repair the background service automatically via `doctor --fix`:
+
+```bash
+wineguard doctor --fix
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Daemon terminated cleanly. |
+| `1` | Not logged in (`~/.wineguard/account.vault` missing), WebSocket dial failed, or machine remotely revoked (`REVOKE_MACHINE`). |

@@ -1,0 +1,72 @@
+---
+title: wineguard tui
+description: Launch the interactive split-pane terminal UI to inspect step diffs, undo, patch-undo, and rewind.
+---
+
+## Synopsis
+
+```bash
+wineguard tui [--repo <path>] [-h | --help]
+wineguard log -i
+```
+
+## How It Works
+
+`tui` loads all records from `.wineguard/journal.vault`, switches `stdin` into raw mode via `golang.org/x/term`, enters the alternate terminal screen buffer (`\033[?1049h`), and renders a split-pane step list and live diff preview (side-by-side when terminal width `>= 100` columns, stacked otherwise). Pressing `u`, `p`, or `r` invokes `UndoWithOptions`, interactive `applyInteractiveTreeRestore`, or `Rewind` on the selected step. Terminal state and cursor visibility are restored cleanly on `q`, `Ctrl-C`, `SIGINT`, or `SIGTERM`.
+
+## Flags & Arguments
+
+| Keybinding / Flag | Default | Effect |
+| --- | --- | --- |
+| `j` / `Down` | — | Move selection down in Steps pane, or scroll down when Preview pane is focused. |
+| `k` / `Up` | — | Move selection up in Steps pane, or scroll up when Preview pane is focused. |
+| `Tab` | — | Toggle keyboard focus between Steps and Preview panes. |
+| `u` | — | Execute 3-way `undo` on the selected step. |
+| `p` | — | Drop out of alternate buffer briefly to run interactive hunk-by-hunk `-p` undo (`[y,n,q,a,d,s,?]`), then resume TUI. |
+| `r` | — | Execute full-workspace and DB `rewind` to the selected step. |
+| `/` | — | Enter live substring filter across `tool`, `target`, `decision`, and `branch` (`Enter`/`Esc` exits typing). |
+| `?` | — | Toggle keybinding help overlay (`?`, `Esc`, or `q` closes). |
+| `q` / `Ctrl-C` | — | Quit TUI and restore original shell screen buffer. |
+| `--repo <path>` | current directory | Repository root to inspect. |
+
+## Examples
+
+Launch the split-pane browser in the current repository:
+
+```bash
+wineguard tui
+```
+
+```text
+ WINEGUARD TUI [STEPS] (4 steps)
+ #1   [main] ALLOWED   Init       baseline   │Step #4 (9e23ab4011d8)
+ #2   [main] ALLOWED   Edit       src/auth.t │Timestamp : 2026-11-30T14:22:09Z
+ #3   [main] BLOCKED   Read       .env       │Branch    : main
+ #4   [main] ALLOWED   Edit       src/routes │Agent/Tool: claude / Edit
+                                             │Status    : ALLOWED
+                                             │Target    : src/routes.ts
+                                             │--- a/src/routes.ts
+                                             │+++ b/src/routes.ts
+                                             │@@ -12,0 +13,3 @@
+                                             │+app.use(requireAuth)
+ j/k: move  Tab: pane  u: undo  p: patch-undo  r: rewind  /: filter  ?: help  q: quit
+```
+
+Launch via the `log -i` alias flag against an alternate repo:
+
+```bash
+wineguard log -i --repo ~/src/billing-service
+```
+
+Filter steps interactively to inspect only `BLOCKED` calls:
+
+```text
+/BLOCKED<Enter>
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | TUI exited cleanly. |
+| `1` | `stdin` is not a TTY terminal, journal is empty (`no steps recorded yet`), or vault read failed. |

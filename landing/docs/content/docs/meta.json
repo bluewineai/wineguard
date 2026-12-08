@@ -1,0 +1,10 @@
+{
+  "title": "Wineguard",
+  "pages": [
+    "index",
+    "quickstart",
+    "workflows",
+    "configuration",
+    "commands"
+  ]
+}

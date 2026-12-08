@@ -1,0 +1,58 @@
+---
+title: CLI Command Reference
+description: Global flags, revision specifiers, exit codes, and complete command index for the Wineguard CLI.
+---
+
+Wineguard implements a Git-style CLI built on `spf13/cobra`. Every command honors consistent global flags, revision expressions, pathspec filters (`-- <pathspec>...`), `$PAGER` pagination, and deterministic exit codes.
+
+## Global Flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--json` | `false` | Emit machine-readable JSON on supported commands (`status`, `log`, `doctor`, `search`). |
+| `-q`, `--quiet` | `false` | Suppress non-essential output and stderr errors. |
+| `-v`, `--verbose` | `false` | Enable verbose diagnostic output. |
+| `--no-color` | `false` | Disable ANSI color sequences (`NO_COLOR=1`). |
+| `--no-pager` | `false` | Disable piping output through `$PAGER` (default `less -FRX` when stdout is a TTY and output has `>= 24` lines). |
+| `--repo <path>` | current working directory | Override repository root directory. |
+| `-h`, `--help` | `false` | Print command help and synopsis. |
+| `--version` | `false` | Print Wineguard CLI version (`2.0.0`). |
+
+## Revision Specifiers (`<rev>`)
+
+`state.Engine.ResolveRev()` resolves `<rev>` expressions across commands such as `show`, `diff`, `undo`, `rewind`, `cherry-pick`, `fork`, `tag`, `bisect`, and `clean`:
+
+| Specifier | Resolution Behavior |
+| --- | --- |
+| `<step-id>` | Exact numeric step ID (e.g. `4`), `step:4`, or `@step-4`. |
+| `HEAD` | Latest record in `.wineguard/journal.vault`. |
+| `HEAD~N` | `N` journal records prior to `HEAD` (e.g. `HEAD~1`, `HEAD~3`). |
+| `ORIG_HEAD`, `ORIG_HEAD~N` | Commit hash saved in `.wineguard/ORIG_HEAD` prior to the last `undo`, `rewind`, `cherry-pick`, `checkout`, or `merge` (and `N` steps earlier). |
+| `HEAD@{N}` | Reflog entry `N` (`0` = most recent) from `.wineguard/reflog.vault`. |
+| `<branch>` | Latest snapshot referenced by `.wineguard/refs/heads/<branch>`. |
+| `<tag>` | Snapshot referenced by `.wineguard/refs/tags/<tag>`. |
+| `<sha>` | Snapshot commit hash prefix match in `.wineguard/journal.vault`. |
+| `<revA>..<revB>` | Two-point tree comparison range accepted by `wineguard diff`. |
+
+## Standard Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success (or `ALLOW` / `WARN` hook evaluation). |
+| `1` | Operational error, invalid flags/arguments, license missing, `fsck` integrity failure, or unresolved 3-way merge conflict. |
+| `2` | CEL policy enforcement block (`BLOCK`, denied/timed-out `CONFIRM` escalation, or blocked `run`). |
+
+## Command Groups
+
+- **Setup & Diagnostics:** [`init`](/docs/commands/init), [`uninstall`](/docs/commands/uninstall), [`status`](/docs/commands/status), [`mode`](/docs/commands/mode), [`config`](/docs/commands/config), [`doctor`](/docs/commands/doctor), [`alias`](/docs/commands/alias), [`completion`](/docs/commands/completion)
+- **Inspection & Search:** [`log`](/docs/commands/log), [`tui`](/docs/commands/tui), [`show`](/docs/commands/show), [`diff`](/docs/commands/diff), [`search`](/docs/commands/search)
+- **Recovery & Bisect:** [`undo`](/docs/commands/undo), [`rewind`](/docs/commands/rewind), [`cherry-pick`](/docs/commands/cherry-pick), [`resolve`](/docs/commands/resolve), [`reflog`](/docs/commands/reflog), [`bisect`](/docs/commands/bisect), [`clean`](/docs/commands/clean)
+- **Branching & Stash:** [`fork`](/docs/commands/fork), [`checkout`](/docs/commands/checkout), [`branch`](/docs/commands/branch), [`merge`](/docs/commands/merge), [`stash`](/docs/commands/stash), [`tag`](/docs/commands/tag)
+- **Runtime & Storage:** [`hook`](/docs/commands/hook), [`mcp` & `mcp-proxy`](/docs/commands/mcp), [`run`](/docs/commands/run), [`gc`](/docs/commands/gc), [`fsck`](/docs/commands/fsck)
+- **Account & Daemon:** [`login`](/docs/commands/login), [`logout`](/docs/commands/logout), [`account` & `license`](/docs/commands/account), [`workspace`](/docs/commands/workspace), [`daemon`](/docs/commands/daemon), [`logs`](/docs/commands/logs)
+
+## Supplementary Runtime Commands
+
+- `wineguard approve` / `wineguard deny` — Sends `approve` or `deny` to `~/.wineguard/escalate.sock` to resolve an active `confirm` prompt (see [Enforce vs. Monitor Mode](/docs/workflows/enforce-vs-monitor)).
+- `wineguard pause [duration]` / `wineguard resume` — Suspends policy enforcement until `UTC + duration` (default `15m`, stored in `.wineguard/pause.json`) or resumes immediately (see [Enforce vs. Monitor Mode](/docs/workflows/enforce-vs-monitor)).
+- `wineguard policy validate` / `wineguard policy test` — Compiles `wineguard.yaml` rules and simulates CEL verdicts (`--tool`, `--file`, `--cmd`) (see [`wineguard config`](/docs/commands/config)).

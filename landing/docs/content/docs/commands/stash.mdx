@@ -1,0 +1,74 @@
+---
+title: wineguard stash
+description: Save, list, restore, or drop dirty working tree snapshots inside encrypted .wineguard/stash.vault.
+---
+
+## Synopsis
+
+```bash
+wineguard stash [push | pop | list | drop] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`Stash()` maintains a LIFO stack of snapshot hashes inside AES-256-GCM encrypted `.wineguard/stash.vault` under `.wineguard/state.lock`. `push` (the default action when omitted) captures the dirty working tree into `.wineguard/objects/`, resets working files and the active branch ref back to the pre-stash `HEAD` tree, and pushes the stash hash onto the top of the stack (`stash@{0}`). `pop` restores `stash@{0}` onto the workspace and removes it from `.wineguard/stash.vault`, `list` displays entries in reverse stack order, and `drop` pops `stash@{0}` without modifying workspace files.
+
+## Flags & Arguments
+
+| Subcommand / Arg | Default | Effect |
+| --- | --- | --- |
+| `push` | default action | Snapshot working tree to `.wineguard/objects/`, reset workspace to `HEAD`, and push onto `.wineguard/stash.vault`. |
+| `pop` | — | Restore `stash@{0}` onto the workspace and remove it from `.wineguard/stash.vault`. |
+| `list` | — | Print stashed entries from `stash@{0}` downward (or `(stash is empty)`). |
+| `drop` | — | Remove `stash@{0}` from `.wineguard/stash.vault` without modifying files. |
+| `--repo <path>` | current directory | Target repository root. |
+
+## Examples
+
+Stash uncommitted changes (equivalent to `wineguard stash push`):
+
+```bash
+wineguard stash
+```
+
+```text
+Saved working tree to stash@{0} (7c941ab82d01)
+```
+
+Inspect all entries in the encrypted stash stack:
+
+```bash
+wineguard stash list
+```
+
+```text
+stash@{0}: 7c941ab82d01
+stash@{1}: 3b10ef91c48a
+```
+
+Restore the latest stash onto the workspace and remove it:
+
+```bash
+wineguard stash pop
+```
+
+```text
+Restored and dropped stash@{0} (7c941ab82d01)
+```
+
+Discard the top stash entry without applying it:
+
+```bash
+wineguard stash drop
+```
+
+```text
+Dropped stash@{0} (3b10ef91c48a)
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Stash operation completed cleanly. |
+| `1` | `pop` or `drop` called on an empty stash, unknown action, or tree restore failure. |

@@ -1,0 +1,60 @@
+---
+title: wineguard run
+description: Execute a CLI agent or shell command with .env secrets stripped, CEL pre-check, and pre/post shadow checkpoints.
+---
+
+## Synopsis
+
+```bash
+wineguard run -- <command> [args...] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`runWrapped()` extracts shell signals for `<command> [args...]` (`ToolName="Run"`) and evaluates `wineguard.yaml` CEL rules (when `mode != unrestricted` and not paused), blocking with exit code `2` in `enforce` mode if a `block` rule matches. Before spawning the child process, it records a `Run:pre` snapshot step, parses all variable keys declared in `.env*` files at the repository root via `collectDotEnvKeys()`, removes those keys from the child's environment (`os.Environ()`), and sets `WG_SANDBOX=1`. After the child exits, `run` records a `Run:post` step with the exit code and propagates the child's exit code.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `-- <command> [args...]` | required | Executable and arguments to run inside the sanitized child environment. |
+| `--repo <path>` | current directory | Repository root used for `.env*` secret key discovery, CEL rules, and `.wineguard/` checkpoints. |
+
+## Examples
+
+Verify that keys declared in `.env` are stripped while `WG_SANDBOX=1` is set:
+
+```bash
+wineguard run -- sh -c 'echo "sandbox=$WG_SANDBOX api_key=${API_TOKEN_VAL:-stripped}"'
+```
+
+```text
+sandbox=1 api_key=stripped
+```
+
+Run an agent or test suite with automatic pre/post shadow checkpoints:
+
+```bash
+wineguard run -- npm test
+```
+
+Run a destructive command blocked by default shell CEL policy (exits `2`):
+
+```bash
+wineguard run -- rm -rf /tmp/danger
+echo "exit=$?"
+```
+
+```text
+Destructive or credential-referencing shell command blocked.
+exit=2
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Child command exited `0`. |
+| `1` | Missing command arguments or failure spawning the child binary. |
+| `2` | Command blocked by CEL policy in `enforce` mode (or child exited `2`). |
+| `N` | Propagates the exact exit status `N` returned by `<command>`. |

@@ -1,0 +1,70 @@
+---
+title: wineguard alias
+description: List, inspect, or define custom command aliases stored under aliases in wineguard.yaml.
+---
+
+## Synopsis
+
+```bash
+wineguard alias [name] [expansion] [--repo <path>] [-h | --help]
+```
+
+## How It Works
+
+`alias` reads and writes the `aliases:` map in `wineguard.yaml`. When `wineguard` starts, `expandAliases()` in `cli/internal/cli/root.go` runs before `root.Execute()`: if `os.Args[1]` does not start with `-` and does not match any built-in command or Cobra alias, it looks up `cfg.Aliases[sub]` and replaces `os.Args[1]` with the whitespace-split expansion tokens before forwarding trailing arguments. Removing an alias is performed by deleting its entry under `aliases:` in `wineguard.yaml`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `[name]` | omitted | With zero args, lists all aliases sorted alphabetically. With one arg, prints `cfg.Aliases[name]`. |
+| `[expansion]` | omitted | When provided alongside `[name]`, trims whitespace and saves `aliases[name] = expansion` to `wineguard.yaml`. |
+| `--repo <path>` | current directory | Repository containing `wineguard.yaml`. |
+
+## Examples
+
+Define command aliases in `wineguard.yaml`:
+
+```bash
+wineguard alias l "log --oneline 15"
+wineguard alias u "undo"
+```
+
+```text
+Saved alias: l -> log --oneline 15
+Saved alias: u -> undo
+```
+
+List all configured aliases:
+
+```bash
+wineguard alias
+```
+
+```text
+l            -> log --oneline 15
+u            -> undo
+```
+
+Inspect a single alias expansion:
+
+```bash
+wineguard alias l
+```
+
+```text
+l -> log --oneline 15
+```
+
+Invoke an alias with trailing arguments:
+
+```bash
+wineguard u HEAD
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Aliases listed, inspected, or saved cleanly. |
+| `1` | Specified `[name]` is not defined, too many arguments supplied, or `wineguard.yaml` I/O failed. |

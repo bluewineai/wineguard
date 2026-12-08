@@ -1,0 +1,71 @@
+---
+title: wineguard init
+description: Bind a repository to a Wineguard workspace and initialize wineguard.yaml, agent hooks, MCP wrappers, database proxy config, and shadow-Git storage.
+---
+
+## Synopsis
+
+```bash
+wineguard init [--workspace <slug|id>] [--offline] [--repo <path>] [-q | --quiet] [-h | --help]
+```
+
+## How It Works
+
+Unless `--offline` is passed, `init` first verifies `~/.wineguard/account.vault` and rejects unauthenticated runs (`Authentication required. Run 'wineguard login' before initializing a repository.`). It fetches your workspaces via `GET /v1/workspaces`:
+
+- If `--workspace <slug|id>` is specified, it validates membership and selects that workspace.
+- If you belong only to your single `Personal` workspace, it selects it automatically without prompting.
+- If you belong to `Personal` plus one or more `Organization` workspaces, it presents an interactive numbered prompt (`Select workspace for this repository: [1] Personal (...) [2] Acme Engineering (...)`).
+
+`init` binds the hashed repository (`repo_hash`, `repo_label`) via `POST /v1/workspaces/{id}/repositories/bind`, writes `workspace_id` and `workspace_slug` into `wineguard.yaml`, merges hook configurations into `.claude/settings.json` and `.cursor/hooks.json`, wraps `mcpServers` entries with `wineguard mcp-proxy`, wires `.git/hooks/`, initializes `.wineguard/` shadow-Git storage, registers the repository in `~/.wineguard/repos.json`, and ensures the background daemon is running.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `--workspace <slug\|id>` | `""` | Non-interactively bind the repository to a specific workspace by slug or UUID. |
+| `--offline` | `false` | Initialize locally without requiring `~/.wineguard/account.vault` or cloud workspace binding (for air-gapped tests). |
+| `--repo <path>` | current directory | Target repository root to initialize. |
+| `-q`, `--quiet` | `false` | Suppress summary output on `stdout`. |
+| `-v`, `--verbose` | `false` | Enable verbose global output. |
+| `--no-color` | `false` | Disable ANSI colors. |
+| `-h`, `--help` | `false` | Print command help. |
+
+## Examples
+
+Initialize and interactively select an Organization workspace:
+
+```bash
+wineguard init
+```
+
+```text
+Select workspace for this repository: [1] Personal (dusi-personal) [2] Acme Engineering (acme-org)
+Enter choice [1-2]: 2
+Wineguard initialized:
+  - Bound workspace: Acme Engineering (acme-org, kind=organization)
+  - Created wineguard.yaml
+  - Wired Claude Code (.claude/settings.json)
+  - Wired Cursor (.cursor/hooks.json)
+  - Wrapped 1 MCP server(s) with wineguard mcp-proxy
+  - Initialized content-addressable object store (.wineguard/objects)
+```
+
+Bind non-interactively in scripts or CI:
+
+```bash
+wineguard init --workspace acme-org --repo /srv/apps/billing-api --quiet
+```
+
+Initialize locally in an air-gapped environment:
+
+```bash
+wineguard init --offline
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Repository initialized, bound to workspace (unless `--offline`), and baseline Step `#1` recorded. |
+| `1` | Not authenticated (missing `~/.wineguard/account.vault`), workspace not found/unauthorized, or failed writing `wineguard.yaml` / `.wineguard/`. |

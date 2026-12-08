@@ -1,0 +1,63 @@
+---
+title: wineguard hook
+description: Evaluate agent PreToolUse/PostToolUse JSON payloads on stdin against wineguard.yaml CEL rules and record checkpoints.
+---
+
+## Synopsis
+
+```bash
+wineguard hook [claude | cursor | windsurf | gemini | codex | <agent>] [--repo <path>]
+```
+
+## How It Works
+
+`hook` reads a tool-call JSON object from `stdin`, compiles `wineguard.yaml` via `policy.NewCELEngine()`, and branches on pre-tool vs. post-tool events (`PostToolUse`, `AfterTool`, `afterFileEdit`, `post_write_code`, `post_run_command`, etc.). Pre-tool hooks normalize tool inputs across Claude Code, Cursor, Windsurf Cascade (`agent_action_name`/`tool_info`), Gemini CLI, Codex (`apply_patch`), Copilot, and generic agents into CEL signals (`file.*`, `cmd.*`, `tool.*`, `session.*`): `BLOCK` (or timed-out/denied `CONFIRM` via native OS dialog, Desktop App modal, or `~/.wineguard/escalate.sock`) records a `BLOCKED`/`ESCALATED` step, prints agent-formatted deny JSON, and exits `2`. Post-tool hooks snapshot `.wineguard/objects/`, log an `ALLOWED` step, and emit step telemetry over `~/.wineguard/daemon.sock`.
+
+## Flags & Arguments
+
+| Flag / Argument | Default | Effect |
+| --- | --- | --- |
+| `[agent]` | `claude` | Any agent label stored in journal (`claude`, `cursor`, `windsurf`, `gemini`, `codex`, or custom). Formats stdout JSON for `cursor`/`windsurf`, `gemini`, or Claude/generic hosts. |
+| `--repo <path>` | current directory | Repository root containing `wineguard.yaml` and `.wineguard/`. |
+
+## Examples
+
+Simulate a Claude Code `PreToolUse` read of `.env` (blocked with exit `2`):
+
+```bash
+echo '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":".env"}}' | wineguard hook claude
+echo "exit=$?"
+```
+
+```text
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Credential files and paths outside workspace cannot be accessed by agents."}}
+Credential files and paths outside workspace cannot be accessed by agents.
+exit=2
+```
+
+Simulate a Cursor `beforeShellExecution` payload:
+
+```bash
+echo '{"hook_event_name":"beforeShellExecution","command":"rm -rf /tmp/foo"}' | wineguard hook cursor
+```
+
+```json
+{"agent_message":"Destructive or credential-referencing shell command blocked.","permission":"deny","user_message":"Destructive or credential-referencing shell command blocked."}
+```
+
+Invoke with Windsurf or a custom agent wrapper:
+
+```bash
+echo '{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/app.ts"}}' | wineguard hook windsurf
+```
+
+```json
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}
+```
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Tool call allowed (`ALLOW`, `WARN`, `PostToolUse`, `monitor`, or `unrestricted` mode). |
+| `2` | Tool call blocked (`BLOCK`), denied/timed-out `CONFIRM` escalation, stdin read failure, or invalid `wineguard.yaml` / CEL rule. |
